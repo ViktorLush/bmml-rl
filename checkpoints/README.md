@@ -13,6 +13,7 @@ Weights and optimizer states are generated artifacts and are excluded from Git.
 * `iteration_NNNNN.pt`: policy-only evaluation snapshots with provenance.
 * `artifacts/<method>/final_pipeline`: final Diffusers components.
 
+
 `--resume` restores full state; snapshots and external pipelines initialize/evaluate
 weights only. A partial iteration/epoch is rerun from the latest committed checkpoint.
 Changing scientific settings or inputs requires a new output directory. Moving the
