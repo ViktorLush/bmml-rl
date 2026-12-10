@@ -1,6 +1,7 @@
 """Atomic artifacts, explicit RNG streams, and content-based provenance."""
 
 from pathlib import Path
+from contextlib import contextmanager
 import hashlib
 import importlib.metadata
 import json
@@ -14,24 +15,6 @@ import torch
 
 def stream_seed(seed, stream):
     return int(np.random.SeedSequence([seed, int(stream)]).generate_state(1, dtype=np.uint32)[0])
-
-
-def setup(c):
-    random.seed(c["seed"])
-    np.random.seed(c["seed"])
-    torch.manual_seed(c["seed"])
-    torch.set_num_threads(c["threads"])
-    torch.backends.cudnn.benchmark = False
-    torch.backends.cudnn.deterministic = True
-    if torch.cuda.is_available():
-        torch.cuda.manual_seed_all(c["seed"])
-    device = c["device"]
-    # CPU default outside CUDA: MPS is deliberately not treated as CUDA.
-    return (
-        torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
-        if device == "auto"
-        else torch.device(device)
-    )
 
 
 def sha256(path):
@@ -137,3 +120,111 @@ def save_history(rows, path):
     temp = path.with_suffix(".csv.pending")
     pd.DataFrame(rows).to_csv(temp, index=False)
     os.replace(temp, path)
+
+
+def synchronize(device):
+    if device.type == "cuda":
+        torch.cuda.synchronize(device)
+
+
+def seed_all(seed):
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(seed)
+
+
+def freeze(model):
+    return model.eval().requires_grad_(False)
+
+
+def require_finite(name, tensor):
+    if not torch.isfinite(tensor).all():
+        raise FloatingPointError(f"Non-finite {name}; run is not complete")
+
+
+def chunks(length, size):
+    return (slice(i, min(i + size, length)) for i in range(0, length, size))
+
+
+def model_hash(model):
+    digest = hashlib.sha256()
+    for key, value in sorted(model.state_dict().items()):
+        digest.update(key.encode())
+        digest.update(value.detach().cpu().contiguous().numpy().tobytes())
+    return digest.hexdigest()
+
+
+@contextmanager
+def isolated_rng(seed):
+    state = rng_state()
+    seed_all(seed)
+    try:
+        yield
+    finally:
+        restore_rng(state)
+
+
+def setup_device(c, logical_device=0):
+    torch.set_num_threads(c.hardware["threads"])
+    seed_all(c.seed)
+    torch.backends.cudnn.benchmark = False
+    torch.backends.cudnn.deterministic = True
+    torch.backends.cuda.matmul.allow_tf32 = False
+    torch.backends.cudnn.allow_tf32 = False
+    if c.hardware["accelerator"] == "cpu" and c.smoke:
+        return torch.device("cpu")
+    if not torch.cuda.is_available():
+        raise RuntimeError("CUDA required. Select Kaggle T4 × 2; CPU is for synthetic smoke tests only")
+    return torch.device(f"cuda:{logical_device}")
+
+
+def scientific_config(c):
+    value = c.to_dict()
+    for key in ("output", "experiments", "experiment", "runner", "plotting"):
+        value.pop(key)
+    # Locations and physical execution do not change the mathematical protocol.
+    value["data"].pop("path")
+    value["model"].pop("pretrained_path")
+    value["classifier"].pop("artifacts")
+    value["hardware"] = {"precision": c.training["precision"]}
+    return value
+
+
+@contextmanager
+def file_lock(path):
+    """POSIX nonblocking process lock; a crashed process releases the lock automatically."""
+    import fcntl
+
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise RuntimeError(f"Another process owns {path}") from exc
+        try:
+            yield
+        finally:
+            fcntl.flock(f, fcntl.LOCK_UN)
+
+
+def science_hash():
+    """Resume must not silently cross a change in scientific implementation."""
+    names = (
+        "utils.py",
+        "config.py",
+        "data.py",
+        "diffusion.py",
+        "models.py",
+        "rewards.py",
+        "optimizers.py",
+        "auxiliary.py",
+        "profiling.py",
+        "trainer.py",
+        "evaluation.py",
+        "metrics.py",
+    )
+    root = Path(__file__).parent
+    return signature({name: sha256(root / name) for name in names})

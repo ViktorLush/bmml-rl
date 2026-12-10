@@ -1,0 +1,81 @@
+seed: 42
+device: auto
+threads: 4
+output: artifacts
+smoke: false
+data:
+  path: data/mnist.npz
+  raw_root: data/raw
+  import_npz: null
+  corruption_fraction: 0.8
+  sigma: 0.35
+  seed: 42
+  pretrain_split: train
+model:
+  conditional: true
+  num_classes: 10
+  condition_classes: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+  sample_size: 28
+  block_out_channels: [32, 64, 32]
+  layers_per_block: 2
+  down_block_types: [DownBlock2D, AttnDownBlock2D, DownBlock2D]
+  up_block_types: [UpBlock2D, AttnUpBlock2D, UpBlock2D]
+  norm_num_groups: 32
+  attention_head_dim: 8
+  dropout: 0.0
+scheduler:
+  num_train_timesteps: 1000
+  beta_start: 0.0001
+  beta_end: 0.02
+  beta_schedule: linear
+  prediction_type: epsilon
+  variance_type: fixed_small
+  clip_sample: true
+  clip_sample_range: 1.0
+  thresholding: false
+  timestep_spacing: leading
+pretrain:
+  pretrained_path: null
+  epochs: 50
+  batch_size: 64
+  learning_rate: 0.0001
+  weight_decay: 0.01
+  warmup_steps: 500
+  max_grad_norm: 1.0
+  use_amp: true
+classifiers:
+  epochs: 5
+  batch_size: 256
+  learning_rate: 0.002
+  weight_decay: 0.0001
+  minimum_accuracy: 0.97
+rl:
+  iterations: 100
+  training_steps: 50
+  groups: 8
+  group_size: 8
+  policy_epochs: 2
+  transition_minibatch: 96
+  transitions_per_epoch: 1024
+  learning_rate: 0.00001
+  weight_decay: 0.0001
+  clip_range: 0.2
+  advantage_epsilon: 0.0001
+  advantage_clip: 5.0
+  max_grad_norm: 1.0
+  use_amp: true
+  lambda_dist: 0.1
+  checkpoint_every: 10
+  monitor_every: 10
+  monitor_samples: 256
+  discriminator_learning_rate: 0.0002
+  discriminator_weight_decay: 0.0001
+  discriminator_warmup_steps: 100
+  discriminator_steps: 2
+  discriminator_batch_size: 64
+evaluation:
+  samples: 5000
+  steps: 100
+  batch_size: 128
+  reference_limit: 10000
+  seed_stream: 100000

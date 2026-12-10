@@ -1,0 +1,40 @@
+# Verifies mechanics with a tiny UNet. Never use as scientific evidence.
+smoke: true
+threads: 1
+model:
+  block_out_channels: [8, 16]
+  layers_per_block: 1
+  down_block_types: [DownBlock2D, DownBlock2D]
+  up_block_types: [UpBlock2D, UpBlock2D]
+  norm_num_groups: 4
+  attention_head_dim: 4
+scheduler:
+  num_train_timesteps: 20
+pretrain:
+  epochs: 1
+  batch_size: 32
+  warmup_steps: 0
+  use_amp: false
+classifiers:
+  epochs: 1
+  batch_size: 32
+rl:
+  iterations: 2
+  training_steps: 4
+  groups: 2
+  group_size: 2
+  policy_epochs: 1
+  transition_minibatch: 4
+  transitions_per_epoch: 8
+  checkpoint_every: 1
+  monitor_every: 1
+  monitor_samples: 8
+  discriminator_warmup_steps: 2
+  discriminator_steps: 1
+  discriminator_batch_size: 8
+  use_amp: false
+evaluation:
+  samples: 20
+  steps: 4
+  batch_size: 20
+  reference_limit: 100

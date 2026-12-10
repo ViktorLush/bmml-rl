@@ -1,25 +1,9 @@
 {
-  "date": "2026-12-10",
-  "kind": "engineering_validation_not_scientific_results",
-  "tests": [
-    {
-      "python": "3.11",
-      "tests": 21,
-      "failures": 0,
-      "errors": 0,
-      "seconds": 24.361,
-      "report": "pytest-py311.xml"
-    },
-    {
-      "python": "3.13",
-      "tests": 21,
-      "failures": 0,
-      "errors": 0,
-      "seconds": 71.276,
-      "report": "pytest-py313.xml"
-    }
-  ],
-  "environment_py311": {
+  "date": "2026-12-11",
+  "scope": "engineering verification, synthetic CPU fixtures only; not scientific MNIST results",
+  "scientific_base_commit": "b1fcb0bfb685a65ece66840046bafdfb374c1c80",
+  "implementation_sha256": "d034f97e70b9305df2721bab296f01a34e8ecb7aa209c97d8be629c29da16329",
+  "environment": {
     "python": "3.11.15 (main, Jun 23 2026, 15:46:51) [Clang 22.1.3 ]",
     "platform": "macOS-26.5.1-arm64-arm-64bit",
     "packages": {
@@ -32,22 +16,49 @@
       "pandas": "2.2.3",
       "matplotlib": "3.10.3"
     },
-    "source_sha256": "0a5eb05a07259170ea92fa36c38ecc16e19ca279485fa6c04e484c415b01de19",
+    "source_sha256": "d5d247c2586f1bbe55baf34cbf8cd00621ac70d7876c51629a3884c3460aec53",
     "cuda": null,
     "gpus": []
   },
-  "ruff_check": "passed",
-  "ruff_format": "passed",
-  "notebooks_validated": 4,
-  "real_inputs_audited": "input_audit.json",
-  "test_data": "synthetic fixtures; real input audit separately",
-  "exact_cpu_resume": [
-    "DDPM",
-    "reward/evaluation classifiers",
-    "GRPO baseline",
-    "GRPO+discriminator"
+  "test_runs": [
+    {
+      "python": "Python 3.11.15",
+      "tests": 32,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "xml_seconds": 48.466,
+      "pytest_summary": "32 passed, 15 warnings in 48.47s",
+      "xml_report": "reports/pytest.xml"
+    },
+    {
+      "python": "Python 3.13.14",
+      "tests": 32,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "xml_seconds": 56.501,
+      "pytest_summary": "32 passed, 15 warnings in 56.50s",
+      "xml_report": "reports/pytest-py313.xml"
+    }
   ],
-  "full_new_mnist_training_performed": false,
-  "cuda_or_kaggle_runs_performed": false,
-  "remote_ci_executed": false
+  "other_checks": {
+    "ruff_check": "passed",
+    "ruff_format_check": "passed",
+    "python_compileall": "passed",
+    "cli_help": "passed",
+    "active_notebook_nbformat_and_cell_compilation": "passed in pytest",
+    "wheel_build_offline": "passed; version 0.2.0; canonical YAML registry and reference metadata verified in wheel",
+    "png_pdf_svg_export": "passed in pytest; paired synthetic figure visually inspected",
+    "source_parity": "bitwise CPU sampler and GRPO/AM policy update parity against archived b1fcb0b source",
+    "synthetic_matrix": "seven mandatory and seven optional configurations, including SFT; no full scientific run"
+  },
+  "not_verified": [
+    "CUDA/Kaggle/T4 execution",
+    "cross-GPU bitwise identity",
+    "full MNIST training",
+    "GPU throughput and wall-time benchmarks"
+  ],
+  "scientific_results_fabricated": false,
+  "warning_scope": "Dependency deprecations and a macOS physical-core-count fallback in joblib; 15 warnings per run."
 }

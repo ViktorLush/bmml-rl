@@ -1,27 +1,19 @@
-# Checkpoints
+# Checkpoints and source weights
 
-Weights and optimizer states are generated artifacts and are excluded from Git.
+Canonical runs receive a conditional Diffusers checkpoint through Kaggle Inputs.
+No generative pretraining occurs in the suite. Shared preparation copies the exact
+reference into `results/shared/reference_model`; every exported model must use that
+reference for the terminal decoder. `mnist_ft.diffusion.infer_export` verifies it.
 
-* `artifacts/pretrain/latest.pt`: model, AdamW, LR scheduler, AMP scaler, epoch,
-  RNG state, history, input/config signature; resume at an epoch boundary.
-* `artifacts/pretrain/pipeline/{unet,scheduler}`: common frozen starting point.
-* `artifacts/classifiers/{reward,evaluation}_latest.pt`: full epoch resume state.
-* `artifacts/classifiers/{reward,evaluation}.pt`: shared frozen classifier weights.
-* `artifacts/<baseline|discriminator>/checkpoints/latest.pt`: policy, optimizer,
-  AMP scaler, discriminator and its optimizer where applicable, completed iteration,
-  RNG state, warmup status, histories, common-input hashes and config signature.
-* `iteration_NNNNN.pt`: policy-only evaluation snapshots with provenance.
-* `artifacts/<method>/final_pipeline`: final Diffusers components.
+Run resume states live in `results/runs/<id>/checkpoints/latest.pt`, atomically saved
+every five iterations. They contain policy, optimizer, RNG, statistics buffers,
+calibration, counters, histories, resolved configuration and shared/sampler hashes.
+Policy snapshots retain inference/evaluation metadata and distributional buffers,
+without duplicating frozen auxiliary weights. GRPO resumes with two optimizer
+updates per iteration and AM with one. `final_model` includes UNet weights and the
+required sampler/reference manifest; it is not standard DDPMPipeline inference.
 
-
-`--resume` restores full state; snapshots and external pipelines initialize/evaluate
-weights only. A partial iteration/epoch is rerun from the latest committed checkpoint.
-Changing scientific settings or inputs requires a new output directory. Moving the
-whole artifacts folder between Kaggle sessions is supported. Importing an old
-Accelerate `checkpoint_latest` is not a full-state resume of this trainer: use its
-exported `pipeline` as an external starting point.
-
-Only load trusted full-state `.pt` files: optimizer/RNG serialization uses pickle.
-Use `scripts/export_artifacts.py` for a SHA256-indexed portable ZIP. Existing
-pretrained weights are loaded locally or from the Kaggle Dataset; they are not
-silently downloaded or relabeled as newly trained.
+The previously committed conditional source is retained in Git history at
+`b1fcb0bfb685a65ece66840046bafdfb374c1c80`; local existing files are preserved, but
+weights are no longer tracked by the active branch. Upload the needed source to
+Kaggle Inputs. Generated datasets, models, optimizer states and results are ignored.

@@ -1,40 +1,43 @@
-# Verifies mechanics with a tiny UNet. Never use as scientific evidence.
+# Synthetic-fixture mechanics only, not a scientific experiment.
 smoke: true
-threads: 1
-model:
-  block_out_channels: [8, 16]
-  layers_per_block: 1
-  down_block_types: [DownBlock2D, DownBlock2D]
-  up_block_types: [UpBlock2D, UpBlock2D]
-  norm_num_groups: 4
-  attention_head_dim: 4
-scheduler:
-  num_train_timesteps: 20
-pretrain:
+classifier:
   epochs: 1
   batch_size: 32
-  warmup_steps: 0
-  use_amp: false
-classifiers:
-  epochs: 1
-  batch_size: 32
-rl:
+discriminator:
+  updates: 2
+  real_batch_size: 10
+  fake_batch_size: 10
+  fake_pool_size: 20
+  validation_fake_size: 10
+training:
   iterations: 2
-  training_steps: 4
-  groups: 2
+  rollout_size: 10
+sampler:
+  steps: 4
+grpo:
+  groups: 5
   group_size: 2
-  policy_epochs: 1
-  transition_minibatch: 4
-  transitions_per_epoch: 8
-  checkpoint_every: 1
-  monitor_every: 1
-  monitor_samples: 8
-  discriminator_warmup_steps: 2
-  discriminator_steps: 1
-  discriminator_batch_size: 8
-  use_amp: false
+  training_times: 2
+am:
+  training_times: 2
+statistics:
+  buffer_size: 20
+  refresh_every: 1
+rewards:
+  calibration_size: 20
 evaluation:
   samples: 20
-  steps: 4
-  batch_size: 20
-  reference_limit: 100
+  every: 1
+  reference_limit_per_class: 10
+  kid_subsets: 2
+  manifold_k: 2
+  nearest_examples: 5
+checkpoint:
+  every: 1
+hardware:
+  accelerator: cpu
+  require_two_gpus: false
+  cpu_microbatch: 10
+plotting:
+  formats: [png, svg]
+  dpi: 100

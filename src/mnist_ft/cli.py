@@ -1,61 +1,62 @@
-"""All stages are separately callable; no implicit expensive training on import."""
+"""Canonical suite: prepare once, train selected workers, evaluate, regenerate figures, export."""
 
 import argparse
-from .config import load_config
-from .utils import setup
+import json
+from pathlib import Path
+from .config import Config, load_config, validate
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("stage", choices=["prepare", "pretrain", "classifiers", "rl", "evaluate", "compare"])
-    parser.add_argument("--config", action="append", default=[], help="YAML overlays, in order")
-    parser.add_argument("--set", dest="overrides", action="append", default=[], help="key.subkey=YAML_value")
+    parser.add_argument("stage", choices=["prepare", "train", "evaluate", "report", "export", "worker"])
+    parser.add_argument("--config", action="append", default=[])
+    parser.add_argument("--set", dest="overrides", action="append", default=[])
+    parser.add_argument("--experiment")
+    parser.add_argument("--all", action="store_true")
     parser.add_argument("--resume", action="store_true")
     parser.add_argument(
-        "--stop-after",
-        type=int,
-        help="Stop at a completed epoch/iteration without changing the run signature",
+        "--extended", action="store_true", help="Evaluate every saved policy snapshot; never retrains"
     )
-    parser.add_argument("--experiment", choices=["baseline", "discriminator"])
-    parser.add_argument("--method", choices=["pretrained", "baseline", "discriminator", "all"], default="all")
-    parser.add_argument("--checkpoint", help="Evaluate a trusted RL snapshot (one --method required)")
-    parser.add_argument(
-        "--all-checkpoints", action="store_true", help="Full evaluation of all saved RL snapshots (expensive)"
-    )
+    parser.add_argument("--compact", action="store_true")
+    parser.add_argument("--worker-config")
     args = parser.parse_args(argv)
-    c = load_config(args.config, args.overrides)
-    device = setup(c)
-    if args.stage == "prepare":
-        from .data import prepare
-
-        prepare(c)
-    elif args.stage == "pretrain":
-        from .pretrain import run
-
-        run(c, device, args.resume, args.stop_after)
-    elif args.stage == "classifiers":
-        from .classifiers import run
-
-        run(c, device, args.resume, args.stop_after)
-    elif args.stage == "rl":
-        if args.experiment is None:
-            parser.error("rl requires --experiment")
+    if args.stage == "worker":
+        if not args.worker_config:
+            parser.error("worker requires --worker-config")
+        c = Config(**json.loads(Path(args.worker_config).read_text()))
+        validate(c)
+        from .utils import setup_device
         from .trainer import run
 
-        run(c, device, args.experiment, args.resume, args.stop_after)
+        run(c, setup_device(c))
+        return
+    c = load_config(args.config, args.overrides)
+    if args.resume:
+        c.runner["resume"] = True
+    if args.experiment:
+        c = c.for_experiment(args.experiment)
+    if not args.all:
+        c.experiments = [c.experiment]
+    if args.stage == "prepare":
+        from .auxiliary import prepare_experiment_suite
+
+        prepare_experiment_suite(c)
+    elif args.stage == "train":
+        from .runner import run_experiments
+
+        run_experiments(c)
     elif args.stage == "evaluate":
-        if args.checkpoint and args.method == "all":
-            parser.error("--checkpoint requires one --method")
-        from .evaluation import run, evaluate_saved
+        from .evaluation import evaluate_experiments
 
-        for method in ("pretrained", "baseline", "discriminator") if args.method == "all" else [args.method]:
-            run(c, device, method, args.checkpoint)
-            if args.all_checkpoints and method != "pretrained":
-                evaluate_saved(c, device, method)
+        evaluate_experiments(c, args.extended)
+    elif args.stage == "report":
+        from .reporting import generate_report
+
+        generate_report(c)
     else:
-        from .evaluation import compare
+        from .artifacts import export_artifacts
 
-        compare(c)
+        print(export_artifacts(c, args.compact))
 
 
 if __name__ == "__main__":

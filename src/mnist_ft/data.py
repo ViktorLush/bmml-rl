@@ -1,171 +1,121 @@
-"""Fixed corruption, preserved sources, and notebook-compatible stratified splits."""
+"""Clean-source permission boundary, official-test references, persisted stratified IDs."""
 
 from pathlib import Path
 import json
-import os
-import shutil
 import numpy as np
 import torch
-from torch.utils.data import Dataset
-from .utils import atomic_json, sha256, stream_seed
-
+from .utils import atomic_json, sha256, signature
 
 REQUIRED = ("clean", "observed", "labels", "is_corrupted", "source_is_test", "metadata_json")
-
-
-def corrupt(clean, labels, source_is_test, fraction=0.8, sigma=0.35, seed=42):
-    rng = np.random.default_rng(seed)
-    mask = np.zeros(len(clean), dtype=bool)
-    mask[rng.choice(len(clean), round(len(clean) * fraction), replace=False)] = True
-    observed = clean.copy()
-    noisy = clean[mask].astype(np.float32) / 255 + rng.normal(0, sigma, size=clean[mask].shape)
-    observed[mask] = (noisy.clip(0, 1) * 255).round().astype(np.uint8)
-    metadata = {
-        "corruption_fraction": fraction,
-        "corruption_sigma": sigma,
-        "seed": seed,
-        "pixel_domain": "[0,1]",
-        "quantization": "round_to_nearest_uint8",
-        "train_count": int((~source_is_test).sum()),
-        "test_count": int(source_is_test.sum()),
-    }
-    return dict(
-        clean=clean,
-        observed=observed,
-        labels=labels,
-        is_corrupted=mask,
-        source_is_test=source_is_test,
-        metadata_json=np.array(json.dumps(metadata)),
-    )
 
 
 def load_data(path):
     with np.load(path, allow_pickle=False) as archive:
         missing = set(REQUIRED) - set(archive.files)
         if missing:
-            raise ValueError(f"Missing NPZ fields: {missing}")
+            raise ValueError(f"Missing NPZ fields: {sorted(missing)}; official test origins are mandatory")
         data = {k: archive[k].copy() for k in REQUIRED}
-    clean, observed = data["clean"], data["observed"]
-    n = len(clean)
-    if clean.shape != (n, 28, 28) or observed.shape != clean.shape:
-        raise ValueError("Expected paired N×28×28 arrays")
-    if clean.dtype != np.uint8 or observed.dtype != np.uint8:
-        raise ValueError("NPZ image arrays must be uint8")
+    n = len(data["clean"])
+    if data["clean"].shape != (n, 28, 28) or data["observed"].shape != (n, 28, 28):
+        raise ValueError("Expected paired N×28×28 MNIST images")
+    if data["clean"].dtype != np.uint8 or data["observed"].dtype != np.uint8:
+        raise ValueError("Images must be uint8, representing [0,255]")
     if any(data[k].shape != (n,) for k in ("labels", "is_corrupted", "source_is_test")):
-        raise ValueError("Invalid source/label array shape")
+        raise ValueError("Source, corruption and label arrays must have length N")
     if not np.isin(data["labels"], np.arange(10)).all():
         raise ValueError("Invalid MNIST labels")
-    data["labels"] = data["labels"].astype(np.int64)
     for key in ("is_corrupted", "source_is_test"):
+        if not np.isin(data[key], [0, 1]).all():
+            raise ValueError(f"{key} must be a binary mask")
         data[key] = data[key].astype(bool)
+    data["labels"] = data["labels"].astype(np.int64)
+    clean = ~data["is_corrupted"]
+    if not np.array_equal(data["observed"][clean], data["clean"][clean]):
+        raise ValueError("Uncorrupted observed images differ from originals")
     meta = json.loads(str(data["metadata_json"]))
-    if int(data["is_corrupted"].sum()) != round(n * meta["corruption_fraction"]):
-        raise ValueError("Corruption mask/count mismatch")
-    if not np.array_equal(clean[~data["is_corrupted"]], observed[~data["is_corrupted"]]):
-        raise ValueError("Uncorrupted observations differ from originals")
+    if "corruption_fraction" in meta and int(data["is_corrupted"].sum()) != round(
+        n * meta["corruption_fraction"]
+    ):
+        raise ValueError("Corruption mask disagrees with metadata")
     if not data["source_is_test"].any() or data["source_is_test"].all():
-        raise ValueError("Both train and held-out test sources are required")
+        raise ValueError("Both train and official test sources are required")
     return data
 
 
-def prepare(c):
-    cfg = c["data"]
-    path = Path(cfg["path"])
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if not path.exists():
-        temp = path.with_suffix(".pending.npz")
-        if cfg["import_npz"]:
-            source = Path(cfg["import_npz"])
-            load_data(source)
-            shutil.copyfile(source, temp)
-        else:
-            from torchvision.datasets import MNIST
-
-            train = MNIST(cfg["raw_root"], train=True, download=True)
-            test = MNIST(cfg["raw_root"], train=False, download=True)
-            clean = np.concatenate([train.data.numpy(), test.data.numpy()])
-            labels = np.concatenate([train.targets.numpy(), test.targets.numpy()])
-            is_test = np.arange(len(clean)) >= len(train)
-            np.savez_compressed(
-                temp, **corrupt(clean, labels, is_test, cfg["corruption_fraction"], cfg["sigma"], cfg["seed"])
-            )
-        # Validate before committing a final path.
-        load_data(temp)
-        os.replace(temp, path)
-    data = load_data(path)
-    meta = json.loads(str(data["metadata_json"]))
-    if meta["corruption_fraction"] != cfg["corruption_fraction"] or meta["corruption_sigma"] != cfg["sigma"]:
-        raise ValueError("Existing dataset has different corruption parameters")
-    if meta.get("seed", meta.get("corruption_seed")) != cfg["seed"]:
-        raise ValueError("Existing dataset has a different seed")
-    if cfg["import_npz"] and sha256(path) != sha256(cfg["import_npz"]):
-        raise ValueError("Existing dataset differs from requested import")
-    report = {
-        "sha256": sha256(path),
-        "metadata": meta,
-        "count": len(data["labels"]),
-        "corrupted_count": int(data["is_corrupted"].sum()),
-        "train_count": int((~data["source_is_test"]).sum()),
-        "test_count": int(data["source_is_test"].sum()),
-    }
-    atomic_json(report, path.with_suffix(".json"))
-    from .plotting import save_grid
-
-    images = (
-        torch.from_numpy(np.stack([data["clean"][:32], data["observed"][:32]], 1)).reshape(-1, 1, 28, 28)
-        / 255
-    )
-    save_grid(images, path.with_suffix(".png"), "Original / fixed observed MNIST")
-    print(json.dumps(report, indent=2))
-    return report
-
-
-def stratified_split(indices, labels, fractions, seed, stream):
-    if abs(sum(fractions) - 1) > 1e-8:
-        raise ValueError("Split fractions must sum to one")
-    rng = np.random.default_rng(stream_seed(seed, stream))
-    parts = [[] for _ in fractions]
+def make_splits(data, split_seed=2026, validation_fraction=0.2):
+    allowed = ~data["is_corrupted"] & ~data["source_is_test"]
+    rng = np.random.default_rng(split_seed)
+    train, validation = [], []
     for digit in range(10):
-        ids = np.asarray(indices)[labels[np.asarray(indices)] == digit].copy()
+        ids = np.flatnonzero(allowed & (data["labels"] == digit))
+        if len(ids) < 3:
+            raise ValueError(f"Insufficient originally clean train images for class {digit}")
         rng.shuffle(ids)
-        cuts = np.cumsum([round(len(ids) * f) for f in fractions[:-1]])
-        for destination, values in zip(parts, np.split(ids, cuts)):
-            destination.extend(values.tolist())
-    return tuple(np.asarray(sorted(part), dtype=np.int64) for part in parts)
-
-
-def splits(data, seed):
-    train, test = np.flatnonzero(~data["source_is_test"]), np.flatnonzero(data["source_is_test"])
-
-    def split(ids, fractions, stream):
-        return stratified_split(ids, data["labels"], fractions, seed, stream)
-
-    reward, evaluation = split(train, (0.5, 0.5), 10)
-    rt, rv = split(reward, (0.9, 0.1), 11)
-    et, ev = split(evaluation, (0.9, 0.1), 12)
-    dt, dv = split(train, (0.9, 0.1), 13)
-    return dict(
-        reward_train=rt,
-        reward_val=rv,
-        evaluation_train=et,
-        evaluation_val=ev,
-        discriminator_train=dt,
-        discriminator_val=dv,
+        n = max(1, round(len(ids) * validation_fraction))
+        validation.extend(ids[:n])
+        train.extend(ids[n:])
+    train, validation = np.array(train), np.array(validation)
+    test = np.flatnonzero(data["source_is_test"])
+    target = np.isin(data["labels"], np.arange(5, 10))
+    parts = dict(
         train=train,
+        validation=validation,
         test=test,
+        target_train=train[target[train]],
+        target_validation=validation[target[validation]],
+        target_test=test[target[test]],
     )
+    for key in ("train", "validation", "target_train", "target_validation"):
+        if not allowed[parts[key]].all():
+            raise AssertionError("Disallowed clean originals entered reward preparation")
+    return parts
 
 
-class Images(Dataset):
-    def __init__(self, data, indices, source="clean", model_space=False):
-        self.data, self.indices, self.source, self.model_space = data, indices, source, model_space
+def images(data, ids, device="cpu", source="clean"):
+    return (torch.from_numpy(data[source][ids].copy()).unsqueeze(1).float() / 127.5 - 1).to(device)
 
-    def __len__(self):
-        return len(self.indices)
 
-    def __getitem__(self, index):
-        i = self.indices[index]
-        x = torch.from_numpy(self.data[self.source][i].copy()).unsqueeze(0).float() / 255
-        if self.model_space:
-            x = x * 2 - 1
-        return x, int(self.data["labels"][i])
+def labels(data, ids, device="cpu"):
+    return torch.from_numpy(data["labels"][ids].copy()).long().to(device)
+
+
+def validate_dataset(c, data):
+    meta = json.loads(str(data["metadata_json"]))
+    if not c.smoke and (len(data["labels"]) != 70000 or int(data["source_is_test"].sum()) != 10000):
+        raise ValueError("Scientific MNIST input must have 70k sources with 10k official test sources")
+    for field, expected in [
+        ("corruption_fraction", c.data["corruption_fraction"]),
+        ("corruption_sigma", c.data["sigma"]),
+    ]:
+        if meta.get(field) != expected:
+            raise ValueError(f"Dataset metadata {field} must equal {expected}")
+    if int(data["is_corrupted"].sum()) != round(len(data["labels"]) * c.data["corruption_fraction"]):
+        raise ValueError("Expected exactly 80% corrupted sources")
+
+
+def persist_splits(c, data, parts):
+    root = Path(c.output) / "shared"
+    root.mkdir(parents=True, exist_ok=True)
+    counts = {k: np.bincount(data["labels"][ids], minlength=10).tolist() for k, ids in parts.items()}
+    expected = signature({k: ids.tolist() for k, ids in parts.items()})
+    path = root / "splits.npz"
+    if path.exists():
+        with np.load(path) as old:
+            if any(not np.array_equal(old[k], v) for k, v in parts.items()):
+                raise ValueError("Shared split indices changed")
+    else:
+        np.savez_compressed(path, **parts)
+    atomic_json(
+        {
+            "dataset_sha256": sha256(c.data["path"]),
+            "metadata": json.loads(str(data["metadata_json"])),
+            "split_seed": c.split_seed,
+            "split_sha256": expected,
+            "counts_by_class": counts,
+            "permission": "originally clean AND official training sources only",
+            "classifier_sources": "shared training sources, different initialization weights",
+            "official_test_used_for_training": False,
+        },
+        root / "dataset_manifest.json",
+    )
+    return expected

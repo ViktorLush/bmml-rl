@@ -1,277 +1,226 @@
-# Distributional regularization in diffusion RL on MNIST
+# Conditional MNIST distributional RL: GRPO and lean Adjoint Matching
 
-Воспроизводимый исследовательский pipeline: фиксированная смесь noisy/clean MNIST →
-conditional или unconditional DDPM → GRPO → GRPO с online discriminator.
-Код основан на предоставленных notebooks; экспериментальная логика и отличия
-разобраны в [docs/DEVIATIONS.md](docs/DEVIATIONS.md).
+One canonical research pipeline for comparing optimizers and class-conditional
+rewards with the same pretrained DDPM, data permissions, classifiers, feature maps,
+frozen discriminator, sampler and evaluation. Scientific basis:
+[`b1fcb0b`](https://github.com/ViktorLush/bmml-rl/commit/b1fcb0bfb685a65ece66840046bafdfb374c1c80).
+The earlier implementations are provenance-only under [archive](archive/README.md).
 
-**Новых научных результатов в репозитории нет.** Сохранённые результаты исходного
-notebook находятся отдельно в [reports/historical](reports/historical).
-CPU-тесты и проверка предоставленных реальных входных файлов подтверждают механику,
-а не эффективность regularization. Полные GPU-запуски нужно выполнить по инструкции ниже.
+**No new scientific training results are committed.** Local verification uses tiny
+synthetic fixtures; CUDA/Kaggle performance has not been measured in this environment.
+Historical notebook outputs remain separately marked in [reports/historical](reports/historical).
 
-## Четыре независимых этапа
+## Main experimental matrix
 
-| Этап | Команда | Основные артефакты |
+| ID | Optimizer | Calibrated objective |
 |---|---|---|
-| 1. Data preparation | `mnist-ft prepare` | NPZ: observed, clean, labels, corruption mask, train/test origin |
-| 2. DDPM pretraining/import | `mnist-ft pretrain` | common `pretrain/pipeline`, полный resume checkpoint |
-| 3. GRPO baseline | `mnist-ft rl --experiment baseline` | snapshots, optimizer/RNG state, history, final pipeline |
-| 4. GRPO + discriminator | `mnist-ft rl --experiment discriminator` | те же артефакты + discriminator/optimizer |
+| pretrained | none | common sampler, no updates |
+| grpo_class | GRPO | classifier |
+| grpo_disc | GRPO | frozen conditional D |
+| grpo_class_disc_003 | GRPO | classifier + .03 D |
+| grpo_class_disc_010 | GRPO | classifier + .1 D |
+| am_class | lean AM | classifier |
+| am_disc | lean AM | frozen conditional D |
+| am_mmd | lean AM | conditional MMD |
 
-`classifiers` — однократная общая подготовка для этапов 3–4. `evaluate` и `compare`
-запускаются отдельно. Импорт Python-модулей ничего не обучает и не скачивает.
-Каждый этап читает явные файловые артефакты предыдущих этапов, поэтому не требует
-состояния Jupyter kernel. Внутри этапа действует собственный checkpoint/resume.
+Optional explicit configurations support `sft`, `grpo_mmd`, `grpo_gkl`, `am_gkl`,
+`grpo_class_mmd`, `am_class_mmd`, `am_class_disc`, and classifier+Gaussian KL for
+both optimizers. They are **not** included automatically. All IDs are YAML entries
+under [configs/experiments](configs/experiments); no separate training loops exist.
+Resolved GRPO-C+D and AM-MMD examples, with placeholder Kaggle paths:
+[reports/configuration_examples.json](reports/configuration_examples.json).
 
-## Установка
+Defaults: seed **0**, split seed 2026, targets **5–9**, 500 iterations, rollout 64,
+100 linspace DDPM steps, float32, frozen source terminal decoder, reference strength
+.1, lr 1e-5, wd 0, clip norm 1. GRPO uses 4 single-condition groups ×16, 8 training
+times, 2 PPO epochs, ratio clip .1: **2 optimizer updates/iteration**. AM propagates
+all lean adjoints, trains on 8 times and performs **1 update/iteration**. Evaluation:
+512 images every 20 iterations; checkpoint every 5.
 
-Python 3.11–3.13; проверенные локальные среды — Python 3.11/3.13, Torch 2.8.0,
-Diffusers **0.35.2**, CPU Apple Silicon. Для полной работы рекомендуется CUDA GPU.
-CI выполняет CPU-тесты на Python 3.11/3.13; сам CI в этой сессии не запускался.
+Full protocol, equations, comparability and compute definitions:
+[docs/EXPERIMENT_PROTOCOL.md](docs/EXPERIMENT_PROTOCOL.md).
 
-```bash
-git clone https://github.com/ViktorLush/bmml-rl.git mnist-ft
-cd mnist-ft
-uv sync --frozen --extra dev --python 3.11
-uv run mnist-ft --help
-uv run pytest -q
-```
+## Kaggle: Run All
 
-`uv.lock` фиксирует транзитивные зависимости и hashes. Альтернатива без uv:
-`python -m pip install -e '.[dev]'` (закреплены прямые зависимости; для точной среды
-предпочтителен lock). CUDA wheels должны соответствовать драйверу/платформе.
-Torch в существующем Kaggle runtime может замениться при установке.
+1. Select **GPU T4 × 2**. Enable Internet for the initial clone/dependency installation.
+2. Attach the prepared MNIST NPZ and **conditional** Diffusers checkpoint as Kaggle Inputs.
+   No dataset generation or DDPM pretraining occurs in the suite.
+3. Open [notebooks/run_experiments.ipynb](notebooks/run_experiments.ipynb).
+4. In its configuration cell set only repository/data/checkpoint/output paths,
+   selected experiment IDs and `RESUME`. Optionally provide a canonical classifier
+   artifacts folder. Other scientific settings come from YAML.
+5. Run All: one-time preparation → two independent workers → common evaluation →
+   tables/figures/report → full and compact archives.
 
-## Полный запуск с нуля: conditional DDPM
-
-Все команды выполняются из корня репозитория `mnist-ft`.
-Дефолты: seed=42, σ=0.35 в `[0,1]`, ровно 80% зашумлённых источников,
-1000 diffusion training timesteps, 50 pretraining epochs,
-100 GRPO iterations, 50 rollout steps, 100 evaluation steps, 5000 evaluation samples.
-Прямые настройки перечислены в [defaults.yaml](src/mnist_ft/defaults.yaml).
-
-```bash
-uv run mnist-ft prepare --config configs/conditional.yaml
-uv run mnist-ft pretrain --config configs/conditional.yaml
-uv run mnist-ft classifiers --config configs/conditional.yaml
-uv run mnist-ft rl --config configs/conditional.yaml --experiment baseline
-uv run mnist-ft rl --config configs/conditional.yaml --experiment discriminator
-uv run mnist-ft evaluate --config configs/conditional.yaml --method all
-uv run mnist-ft compare --config configs/conditional.yaml
-```
-
-При первом `prepare` torchvision скачивает оригинальный MNIST. NPZ содержит 70k
-источников, но conditional pretraining по умолчанию использует только 60k train.
-Зашумление создаётся один раз; validation/test используют сохранённые чистые оригиналы.
-Оригинальные labels не меняются. Наблюдения зашумляются до преобразования в `[-1,1]`:
-`round(255 * clip(clean/255 + Normal(0,.35), 0,1))`. Ровно 56k из 70k выбраны без
-возвращения; доля в отдельных train/test может немного отличаться от 80%.
-
-Для быстрой проверки на MNIST добавьте `--config configs/smoke.yaml` **ко всем**
-командам и используйте отдельный `--set output=artifacts-smoke`.
-Это маленький UNet, 1 epoch DDPM/classifiers и 2 RL iterations; научные выводы
-запрещены. `configs/pilot.yaml` сохраняет полноценную сеть/scheduler, сокращая RL до
-15 iterations и evaluation до 1000 изображений. Полные тесты используют синтетические
-fixtures и не требуют сети или MNIST.
-
-### Conditional-протокол
-
-UNet получает learnable class embedding; epsilon-MSE pretraining использует исходный
-label. При GRPO один label выбирается равномерно для группы и повторяется для всех
-её траекторий. При evaluation labels выбираются независимо из 0–9 с фиксированным
-stream и сохраняются в `condition_labels.npy`; измеряется conditioning accuracy.
-Оба метода используют одинаковые labels и Gaussian streams. Сужение prior до 5–9
-через `model.condition_classes` меняет эксперимент и требует отдельного output.
-
-Бинарный classifier reward часто постоянен внутри conditional-группы, особенно
-при хорошем соответствии label; тогда task advantage равен нулю. Логируются
-`task_active_groups` и `combined_active_groups`. Это ограничение постановки,
-а не основание незаметно менять reward или правила grouping. Для исходного
-эксперимента используйте unconditional режим ниже.
-
-## Исходный unconditional эксперимент: предоставленный checkpoint
-
-Точный источник corruption — предоставленный NPZ, а не повторная генерация шумов.
-Kaggle Dataset из notebook: `viktor7/files-for-diff`.
-Ожидаемая структура и известные SHA256 записаны в
-[docs/INPUTS.md](docs/INPUTS.md) и [reports/input_audit.json](reports/input_audit.json).
-
-```bash
-# Создайте configs/local-pretrained.yaml с реальными путями:
-# data:
-#   import_npz: /absolute/path/mnist_train_test_p0.80_sigma0.35_seed42.npz
-# pretrain:
-#   pretrained_path: /absolute/path/p080_sigma035_train_test_seed0/pipeline
-
-uv run mnist-ft prepare --config configs/unconditional.yaml --config configs/local-pretrained.yaml
-uv run mnist-ft pretrain --config configs/unconditional.yaml --config configs/local-pretrained.yaml
-uv run mnist-ft classifiers --config configs/unconditional.yaml
-uv run mnist-ft rl --config configs/unconditional.yaml --experiment baseline
-uv run mnist-ft rl --config configs/unconditional.yaml --experiment discriminator
-uv run mnist-ft evaluate --config configs/unconditional.yaml --method all
-uv run mnist-ft compare --config configs/unconditional.yaml
-```
-
-Укажите отдельные `data.path` и `output`, если до этого запускали conditional study.
-`pretrain` копирует импортированный pipeline в общий immutable starting point,
-проверяет conditioning/scheduler и сохраняет provenance. Оба RL-запуска загружают
-**этот же** pipeline, а не финальные веса другого RL-метода.
-`configs/pretrained_kaggle.yaml` содержит исходные Kaggle paths; при другой структуре
-attachment измените их. Сохранённый pipeline unconditional: импорт с conditional=true
-отклоняется, class embedding не добавляется автоматически.
-
-Исходный DDPM видел train+test union; test не был held-out на pretraining.
-Classifier/discriminator/RL training не используют test источники. Воспроизведение
-с этим checkpoint наследует leakage-ограничение. `configs/unconditional.yaml`
-также позволяет новый pretraining с нуля на union; это новый запуск с seed=42,
-а не побитовое воспроизведение исторического checkpoint (его seed=0).
-
-## GRPO и online discriminator
-
-Task reward: `1[argmax reward_classifier(x) >= 5]`.
-Baseline использует λ=0; discriminator-ветка —
-`task_reward + 0.1 * discriminator_logit`. Logit не sigmoid и не clipped.
-Дискриминатор получает чистые train-изображения **всех** классов как real и свежие
-генерации текущей policy как fake. Balanced BCE, warmup против base model,
-затем discriminator updates **перед** rollout/reward/GRPO. Fake batch для BCE
-не совпадает с GRPO rollout. Веса discriminator не обучаются на reward rollout.
-
-Групповые advantages: population std + 1e-4, clipping ±5. GRPO использует PPO-style
-clip ±0.2, clamp log-ratio ±20 и сумму Gaussian log-likelihood по 784 пикселям.
-Детерминированный последний переход исключён. Нет KL/reference-policy penalty;
-classifier и discriminator не передают прямые градиенты в generator.
-Сохранены бюджеты и hyperparameters полной исходной RL-реализации.
-
-Для сопоставимости автоматически проверяются SHA256 dataset, pipeline и двух
-classifiers, conditioning, seed и evaluation settings. `compare` также проверяет
-одинаковый GRPO budget. История discriminator-ветки включает BCE/AUC/saturation,
-raw/combined rewards, activity групп и независимый task success.
-Одинаковый GRPO budget не означает одинаковые wall time/число сгенерированных
-изображений: discriminator требует дополнительные fake batches.
-
-## Resume и перенос сессий
-
-```bash
-uv run mnist-ft pretrain --config configs/conditional.yaml --resume
-uv run mnist-ft classifiers --config configs/conditional.yaml --resume
-uv run mnist-ft rl --config configs/conditional.yaml --experiment baseline --resume
-uv run mnist-ft rl --config configs/conditional.yaml --experiment discriminator --resume
-```
-
-Pretraining/classifiers возобновляются на границе epoch; RL — с последней
-сохранённой завершённой iteration. Checkpoints атомарны и содержат полное состояние
-optimizers, AMP, RNG и histories. `--stop-after 1` позволяет намеренно прервать после
-первой epoch/iteration и проверить resume без изменения config signature.
-Незавершённая единица работы будет выполнена заново. Для нового budget, lambda,
-seed, conditioning или dataset выберите новый output. Нельзя продлевать run,
-меняя `iterations` у существующей папки: это другой signed experiment.
-
-```bash
-uv run python scripts/export_artifacts.py artifacts /tmp/mnist-ft-artifacts.zip
-```
-
-Архив содержит `artifacts/` и SHA256 index; NPZ нужно сохранить отдельно.
-После распаковки: `uv run python scripts/verify_artifacts.py artifacts`.
-Переносите весь artifacts tree, сохраняя pretrained model и classifiers.
-Внешний Diffusers pipeline — initialization по весам, а не полное восстановление
-старого optimizer. Подробнее: [checkpoints/README.md](checkpoints/README.md).
-Воспроизводимость побитово проверена на CPU в одной среде; разные GPU, CUDA,
-AMP kernels и Torch versions могут давать численные различия.
-
-## Kaggle: четыре отдельных notebooks
-
-1. [01_data_preparation.ipynb](notebooks/01_data_preparation.ipynb)
-2. [02_ddpm_pretraining.ipynb](notebooks/02_ddpm_pretraining.ipynb)
-3. [03_grpo_baseline.ipynb](notebooks/03_grpo_baseline.ipynb)
-4. [04_grpo_discriminator.ipynb](notebooks/04_grpo_discriminator.ipynb)
-
-Загрузите папку репозитория как приватный Kaggle Dataset или распакуйте её ZIP в
-`/kaggle/working/mnist-ft`; notebooks сами находят `src/mnist_ft` и копируют код из
-read-only input в working. Для initial installation/MNIST download включите Internet.
-Для этапов 2–4 включите GPU. Setup запускает установленный пакет отдельными Python
-процессами; экспериментальная реализация в notebook не дублируется.
-
-Во всех notebooks одинаково выставьте `PROFILE` и `CONDITIONAL`.
-Дефолт `smoke` предназначен только для проверки. Для исторического checkpoint:
-`PROFILE='full'`, `CONDITIONAL=False`, `IMPORT_NPZ` в notebook 1 и `PRETRAINED`
-в notebook 2. Для conditional study: `PRETRAINED=None` и `CONDITIONAL=True`.
-Сохраните output этапа как Dataset; в следующей сессии укажите `RESTORE_DATA`
-и `RESTORE_ARTIFACTS` (распакованная папка `artifacts`). ZIP helper не распаковывает
-архив автоматически. На этапе 4 нужны artifacts именно этапа 3, а не новая
-предобученная модель или заново обученные classifiers.
-
-## Evaluation и графики
-
-```bash
-# Финальные модели, одинаковые samples/steps/noise/labels/reference features:
-uv run mnist-ft evaluate --config configs/conditional.yaml --method all
-# Один сохранённый checkpoint:
-uv run mnist-ft evaluate --config configs/conditional.yaml --method baseline \
-  --checkpoint artifacts/baseline/checkpoints/iteration_00010.pt
-# Дорого: полноценная оценка всех сохранённых snapshots:
-uv run mnist-ft evaluate --config configs/conditional.yaml --method all --all-checkpoints
-uv run mnist-ft compare --config configs/conditional.yaml
-```
-
-Frozen reward classifier измеряет оптимизируемый успех; independent classifier,
-обученный на других источниках, определяет task success, class distributions и
-128-dimensional features. Clean official test — reference. Метрики:
-feature Fréchet, KID, RBF MMD, manifold precision/recall/coverage, class entropy,
-effective modes, target class TV, class-conditional Fréchet и diversity,
-near/exact duplicates, drift от base, classifier disagreement и border-noise proxy.
-Это **не Inception FID**. KID standard error отражает разброс детерминированных
-subsets, а не неопределённость между training seeds. Undefined metrics записываются
-как JSON null; пустые/слишком маленькие target subsets не считаются успешным coverage.
-
-`artifacts/comparison/` содержит fixed-budget CSV, все оценённые checkpoints,
-matched-reward CSV, class distributions, paired-noise sample triplets и краткий
-отчёт. Matched пары выбираются только среди полноценно оценённых snapshots:
-thresholds .70/.80/.90/.95, success gap ≤.02; отсутствие пары явно отмечается.
-Это ретроспективное сравнение, не unbiased checkpoint selection.
-По умолчанию сравниваются финальные модели; exhaustive evaluation включается явно.
-
-Отдельно сохраняются dataset preview, training curves, generated grids,
-nearest held-out neighbors, per-sample predictions, features, conditions,
-per-class metrics и calibration чистого/зашумлённого background. Border std —
-диагностика, не истинный label clean/noisy. Для выводов повторите парные запуски
-с несколькими seeds в отдельных output/data directories.
-
-## Структура и проверки
+Expected input layout:
 
 ```text
-src/mnist_ft/       data, diffusion, pretrain, classifiers, GRPO, discriminator,
-                   trainer, evaluation, metrics, plotting, config, CLI
-configs/           conditional, unconditional, smoke, pilot, Kaggle overlays
-notebooks/         четыре entry points
-context/           неизменённые исходные notebooks и metadata pretrained checkpoint
-articles/          предоставленные статьи (права остаются у правообладателей)
-tests/             parity, sampler, gradients, leakage, resume, полный CPU pipeline
-reports/           source audit, реальный input audit, исторические saved outputs
-docs/              protocol deviations, inputs/provenance, validation status
-.github/workflows/ CPU CI
+mnist.npz
+  clean, observed                  uint8 [70000,28,28]
+  labels                           integer [70000], values 0–9
+  is_corrupted, source_is_test      binary [70000]
+  metadata_json                    corruption_fraction=.8, corruption_sigma=.35
+conditional_pipeline/
+  unet/config.json
+  unet/diffusion_pytorch_model.safetensors
+  scheduler/scheduler_config.json
 ```
+
+`PRETRAINED_PATH` points to `conditional_pipeline`, not its parent or weight file.
+Ten real class embeddings are required; unconditional checkpoints are rejected
+without adding random embeddings. Supplied source metadata/checksums are checked
+when present. Pretraining exposure is saved as known train-only/train+test or
+unknown; union-trained sources retain the official-test pretraining limitation.
+
+Auxiliary fitting uses **only** `~is_corrupted & ~source_is_test`, with an internal
+stratified validation split. Both DigitNets train on the same allowed clean train
+sources, with different fixed initializations (101/307); D uses seed 119. Test is
+not used for auxiliary fitting, normalization, reward/kernel calibration or best-
+checkpoint selection. Original clean versions of corrupted train sources are not
+silently used. Classifiers remain clean-only; their noise-domain shift is reported.
+
+`CLASSIFIER_ARTIFACTS`, if provided, must be a canonical `shared` folder containing
+`classifier_manifest.json`, `reward_classifier.pt`, `evaluation_classifier.pt`.
+Their dataset/split hashes and training signatures must match. Unverifiable old
+classifiers trained on different sources are refused. Otherwise both classifiers
+are trained once, before any worker starts. The frozen projection D is also trained
+once against pretrained negatives and shared across all runs/lambdas.
+
+## Installation and CLI
+
+```bash
+git clone https://github.com/ViktorLush/bmml-rl.git
+cd bmml-rl
+uv sync --frozen --extra dev --python 3.11
+uv run mnist-ft --help
+```
+
+The package supports Python 3.11–3.13; `uv.lock` pins dependencies. Kaggle setup
+uses an editable install with pinned direct dependencies. Only CUDA is a scientific
+training target. CPU is restricted to the explicitly marked synthetic smoke profile;
+there is no MPS branch or multi-seed sweep.
+
+Create `inputs.yaml` with actual paths, outside the immutable shared artifacts:
+
+```yaml
+data:
+  path: /kaggle/input/my-mnist/mnist.npz
+model:
+  pretrained_path: /kaggle/input/my-conditional-model/pipeline
+  pretraining_exposure: unknown   # train_test if known; never assume independence
+output: /kaggle/working/results
+```
+
+```bash
+# Prepare once and evaluate the pretrained model:
+uv run mnist-ft prepare --config configs/common.yaml --config configs/kaggle.yaml --config inputs.yaml --all
+# One selected experiment:
+uv run mnist-ft train --config inputs.yaml --config configs/experiments/am_mmd.yaml --resume
+# The seven default experiments on two CUDA workers:
+uv run mnist-ft train --config inputs.yaml --all --resume
+# Evaluation-only, without training or rebuilding shared artifacts:
+uv run mnist-ft evaluate --config inputs.yaml --all
+# Optional full evaluation of every saved snapshot:
+uv run mnist-ft evaluate --config inputs.yaml --all --extended
+# Regenerate figures/report from numeric artifacts:
+uv run mnist-ft report --config inputs.yaml --all
+uv run mnist-ft export --config inputs.yaml --all
+uv run mnist-ft export --config inputs.yaml --all --compact
+```
+
+For a custom subset use the Python `make_config(..., experiments=[...])` API used
+in the notebook. The CLI without `--all` runs only `--experiment` or the experiment
+selected by its overlay. Selection/order does not change shared preparation or RNG.
+
+## Resume and process isolation
+
+Two queue coordinators launch **separate Python processes**, each with one assigned
+`CUDA_VISIBLE_DEVICES`. One GPU runs one experiment at a time; no DDP. Global GPU
+locks, suite locks and run locks prevent concurrent conflicting launches. Shared
+artifacts are prepared under one lock and then checksum-verified, read-only inputs.
+
+`RESUME=True` restores the latest committed iteration, optimizer, RNG, calibration,
+current per-class statistics buffers, counters and histories. A partial iteration
+is replayed. Logs beyond the committed state are reconciled; stale later evaluation
+artifacts are retained under recovery before replay. Completed signed runs are
+skipped. A different reward, lambda, source, classifier or scientific configuration
+requires a fresh output directory. Moving the whole results folder is supported;
+input locations do not enter scientific hashes.
+
+`final_model` exports UNet weights and the sampler/reference manifest. Use
+`mnist_ft.diffusion.infer_export(final_model, reference_path, labels, seed, ...)`.
+A standard `DDPMPipeline` inference call would change the terminal decoder protocol
+and must not be used for these exports.
+
+## Outputs, evaluation and figures
+
+```text
+results/
+  shared/       splits, input/source manifests, source copy, two classifiers,
+                frozen D, feature normalization, calibration, target/statistics
+                features, official-test references, auxiliary reports, environment
+  pretrained/   metrics, per-class results, sample arrays, predictions, figures
+  runs/<id>/    config, manifest, status, logs, checkpoints, samples index,
+                evaluation/iteration_NNNNN, figures, final_model
+  comparison/   final/checkpoint/per-class metrics, matched-task/compute CSVs,
+                scientific_report.json, report.md, figures and PCA coordinates
+  artifact_manifest.json
+```
+
+Metrics include both conditional accuracies/probabilities/log probabilities,
+confusion/disagreement, MNIST feature FD, conditional macro FD/MMD²/Gaussian moment
+KL, pixel MMD², KID/PRDC, within-condition diversity/variance, duplicates and
+train-calibrated noise proxies. Generated groups use **requested** conditions,
+never only successful predictions. Normalization uses allowed train data; kernels
+are fixed. Feature FD is **not Inception FID**. With 512 samples there are only
+102–103 generated images per class; finite-sample metrics are descriptive.
+
+Every evaluation saves full float32 image arrays, requested/predicted labels,
+features, rewards, nearest within-condition official-test images and RNG manifest.
+Paired displays use the same initial/transition randomness and no cherry-picking.
+Figures cover auxiliary models, reward/optimizer/reference-KL curves, distribution,
+diversity/noise evolution, per-class heatmaps, confusion, a shared **train-fitted**
+PCA, paired grids, trade-offs, lambda comparison and measured compute costs.
+They regenerate from CSV/NPY without training or sampler calls and export 300-dpi
+PNG plus PDF/SVG. Missing checkpoints are not interpolated into invented results.
+
+CSV/JSONL/text logs are written every iteration. Compute counters define physical
+UNet calls, image/time evaluations, training backward/VJP calls, real optimizer
+updates and measured times; shared auxiliary preparation is separate. ETA uses
+observed iteration, refresh and evaluation durations. Frozen D has no fictitious
+RL training loss. Reports state its target/pretrained feature-ratio interpretation,
+calibration/path-KL limitations and the single-seed scope without automatic winners.
+
+Full export: `mnist_distributional_rl_complete.zip`, including resume states.
+Compact: `mnist_distributional_rl_scientific.zip`, without optimizer/checkpoint and
+recovery files, retaining final models, metrics, samples, logs and figures. Both
+include a SHA256 index; `mnist_ft.artifacts.verify_archive(path)` checks it. Raw NPZ
+is not bundled. Generated results and weights are ignored by Git.
+
+For plot regeneration after moving an archive without original Kaggle Inputs,
+reuse its resolved configuration and override `data.path=null` and
+`model.pretrained_path=null`; verified shared copies contain the necessary numeric
+artifacts and reference weights. No official-test fitting is performed during plotting.
+
+## Validation and limitations
 
 ```bash
 uv run ruff check src tests scripts
 uv run ruff format --check src tests scripts
 uv run pytest -q
-# Повторить проверку реальных предоставленных входов:
-uv run python scripts/audit_inputs.py --data /path/to/mnist.npz \
-  --pipeline /path/to/pipeline --output reports/input_audit.json
 ```
 
-Тесты сравнивают функции с AST исходного notebook, а не только с переписанной
-формулой: сети, group advantages, DDPM posterior и один и тот же GRPO update.
-Интеграционные тесты проходят обе conditioning-ветки, discriminator, evaluation,
-provenance checks и побитовое совпадение uninterrupted/resumed weights/rewards.
-Состояние проверок и границы выполненной работы: [docs/VALIDATION.md](docs/VALIDATION.md).
+Tests use small synthetic fixtures. They cover clean-source permissions, requested
+conditions, matching D batches, fixed calibration, first variations/input gradients,
+source numerical parity, frozen terminal decoding, microbatch invariance, algorithm
+update counts, GRPO/AM resume, failed-run recovery, completed skipping, isolation,
+metric/ZIP export, plot-only regeneration and the six-cell notebook. See
+[docs/VALIDATION.md](docs/VALIDATION.md) and [reports/validation.json](reports/validation.json).
+CUDA/T4 execution, cross-GPU bitwise identity and full scientific runs are not
+claimed from CPU tests. A union-trained or undocumented source limits pretraining
+independence. Frozen feature ratios and discrete AM/path-KL regularization do not
+establish exact image-space reverse-KL minimization. Equal iterations do not imply
+equal updates or compute.
 
-## GitHub
-
-Репозиторий готов к загрузке как самостоятельный корень `mnist-ft`.
-Не коммитьте `.venv`, generated data/checkpoints или новые метрики без provenance.
-Локальные metadata и источники сохраняют происхождение; проверьте права на
-предоставленные PDFs/notebooks перед публичным распространением.
-GitHub: https://github.com/ViktorLush/bmml-rl. Код pipeline сам не публикует
-данные или результаты в Kaggle/GitHub.
+Architecture and audit: [docs/SOURCE_AUDIT.md](docs/SOURCE_AUDIT.md).
+Changes and comparability decisions: [docs/CHANGELOG.md](docs/CHANGELOG.md).

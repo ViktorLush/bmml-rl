@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mnist-distributional-rl"
-version = "0.1.0"
-description = "Reproducible DDPM GRPO with online distributional regularization on MNIST"
+version = "0.2.0"
+description = "Unified conditional MNIST GRPO and lean Adjoint Matching with frozen distributional rewards"
 requires-python = ">=3.11,<3.14"
 dependencies = [
   "torch==2.8.0", "torchvision==0.23.0", "diffusers==0.35.2",
@@ -24,4 +24,4 @@ testpaths = ["tests"]
 [tool.ruff]
 line-length = 110
 [tool.setuptools.package-data]
-mnist_ft = ["defaults.yaml"]
+mnist_ft = ["defaults.yaml", "experiment_configs/*.yaml", "known_reference.json"]

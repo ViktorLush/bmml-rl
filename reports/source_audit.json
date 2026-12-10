@@ -1,0 +1,103 @@
+{
+  "kind": "read_only_input_and_source_audit_not_new_training",
+  "date": "2026-12-11",
+  "scientific_base_commit": "b1fcb0bfb685a65ece66840046bafdfb374c1c80",
+  "starting_head": "cda7dd5",
+  "am_source_sha256": "ad9270173094a809cecfb2b598acea11185c058b3c8e41f8605e53c1fbaa1cfe",
+  "conditional_pretrain_script_sha256": "e67d71be0ef4ed209780e6b7292b68a5ddb87d951fedcd17a0f3789c594325eb",
+  "conditional_source": {
+    "model_sha256": "452ecb090cbd96b7a47f567d7feb8ce72b32db71457077b4fdee2e5f83f1cfb8",
+    "pipeline_tree_sha256": "8b403f284d68d53c1b72645ba2086446370d0ac003800b114da0a39dc728517e",
+    "dataset_sha256": "6e78e2eb72e592059f3325ea1e41471d0e902ad92185a3f24d0b009b55228b96",
+    "pretraining_exposure": "train_test",
+    "origin_commit": "f919bbf",
+    "basis": "Conditional checkpoint and full-70000-source training script committed together at f919bbf; source metadata limitations remain as declared in that script."
+  },
+  "conditional_checkpoint_embeddings": 10,
+  "model_parameters": 1066433,
+  "dataset_sha256": "6e78e2eb72e592059f3325ea1e41471d0e902ad92185a3f24d0b009b55228b96",
+  "split_counts": {
+    "train": 9613,
+    "validation": 2403,
+    "test": 10000,
+    "target_train": 4698,
+    "target_validation": 1174,
+    "target_test": 4861
+  },
+  "split_counts_by_class": {
+    "train": [
+      967,
+      1094,
+      965,
+      971,
+      918,
+      853,
+      957,
+      989,
+      936,
+      963
+    ],
+    "validation": [
+      242,
+      273,
+      241,
+      243,
+      230,
+      213,
+      239,
+      247,
+      234,
+      241
+    ],
+    "test": [
+      980,
+      1135,
+      1032,
+      1010,
+      982,
+      892,
+      958,
+      1028,
+      974,
+      1009
+    ],
+    "target_train": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      853,
+      957,
+      989,
+      936,
+      963
+    ],
+    "target_validation": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      213,
+      239,
+      247,
+      234,
+      241
+    ],
+    "target_test": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      892,
+      958,
+      1028,
+      974,
+      1009
+    ]
+  },
+  "full_new_training_performed": false,
+  "cuda_validation_performed": false
+}

@@ -1,0 +1,8 @@
+{
+  "model_sha256": "452ecb090cbd96b7a47f567d7feb8ce72b32db71457077b4fdee2e5f83f1cfb8",
+  "pipeline_tree_sha256": "8b403f284d68d53c1b72645ba2086446370d0ac003800b114da0a39dc728517e",
+  "dataset_sha256": "6e78e2eb72e592059f3325ea1e41471d0e902ad92185a3f24d0b009b55228b96",
+  "pretraining_exposure": "train_test",
+  "origin_commit": "f919bbf",
+  "basis": "Conditional checkpoint and full-70000-source training script committed together at f919bbf; source metadata limitations remain as declared in that script."
+}

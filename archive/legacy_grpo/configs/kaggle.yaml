@@ -1,0 +1,4 @@
+output: /kaggle/working/artifacts
+data:
+  path: /kaggle/working/data/mnist.npz
+  raw_root: /kaggle/working/data/raw

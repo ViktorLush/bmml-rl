@@ -1,49 +1,50 @@
-# Проверки и фактически выполненная работа
+# Validation status
 
-## Проверено локально
+Validation is engineering verification on synthetic CPU fixtures, not a new MNIST
+scientific result. Actual counts/durations and environment are recorded in
+`reports/validation.json` and pytest XML. Full scientific training was not run locally.
+CUDA, Tesla T4 performance, Kaggle execution and cross-GPU bitwise identity remain
+unverified without that hardware/runtime.
 
-Окружение: macOS Apple Silicon, Python 3.11 и 3.13, PyTorch 2.8.0 CPU,
-Diffusers 0.35.2; зависимости синхронизированы через uv.lock.
+Final local runs: **32 passed** on Python 3.11.15 and **32 passed** on Python
+3.13.14, with no failures or skips. Each emitted 15 dependency warnings
+(deprecations and a macOS physical-core-count fallback in joblib). Ruff lint,
+format checking, compilation and offline wheel build also passed. The wheel was
+inspected for its packaged YAML registry and reference metadata.
 
-* Сравнение сетей и численного GRPO optimizer update с функциями, извлечёнными
-  из AST исходного notebook.
-* DDPM posterior mean/variance и stochastic/deterministic step против
-  `DDPMScheduler`; mixed-timestep old likelihood recomputation, ratio≈1.
-* Conditional labels повторяются внутри группы и сохраняются в trajectory.
-* Ровно 80% corruption, сохранность clean originals/labels, независимые classifier
-  pools и отсутствие test источников в training splits.
-* Balanced discriminator BCE с detached fakes; градиенты не попадают в fake producer.
-* Полный маленький CPU pipeline на **синтетических fixtures** для conditional и
-  unconditional: DDPM → classifiers → обе RL branches → shared evaluation → plots.
-* Exact interruption/resume на CPU: policy/discriminator weights и per-sample
-  rewards совпадают побитово с uninterrupted run. Pretraining resume также проверен.
-* Несовместимые artifacts/config/conditioning отклоняются.
-* Pathological metric inputs: identical/constant features, маленькие manifolds,
-  duplicates, JSON null для undefined значений.
-* Четыре Kaggle notebooks проходят nbformat validation; implementation cells
-  вызывают package CLI и не дублируют scientific code.
-* Ruff lint/format и Python compilation.
+## Covered
 
-Актуальная machine-readable сводка: `reports/validation.json`.
-21 тест прошёл на каждой из двух Python versions (42 успешных исполнения).
-GitHub Actions workflow добавлен, но удалённый CI не запускался в этой сессии.
-Проверка CUDA, Kaggle execution и численного совпадения между GPU не выполнена.
+* Strict schema/registry and fixed single experimental seed/target conditions.
+* Originally clean train permissions; official-test exclusion and stable split IDs.
+* Requested-class log probability, fixed component calibration, zero-lambda and
+  D-only objectives, differentiable AM image inputs and detached GRPO values.
+* Shared frozen auxiliary weights; exact class-matched real/fake conditions.
+* Conditional MMD/Gaussian buffers; fixed-ridge first variation and analytic gradients.
+* Native Gaussian DDPM transitions, likelihood ratios, microbatch-invariant random
+  inputs and frozen reference decoder with input gradients.
+* Canonical sampler and GRPO/AM policy update numerical parity against the archived
+  source at `b1fcb0b`.
+* Correct single-condition groups and balanced exposure every five iterations.
+* Actual two GRPO vs one AM optimizer step per iteration; policy-only updates.
+* Exact uninterrupted/resumed GRPO and AM weights/rewards on CPU, failure recovery,
+  immutable shared inputs, incompatible configurations and completed-run skipping.
+* Independent result directories, unique two-device queue assignment and mocked
+  parallel worker concurrency/environment isolation (not real CUDA execution).
+* Synthetic smoke execution for the seven mandatory runs and seven optional
+  reward/optimizer combinations, including SFT and Gaussian objectives.
+* Official-test metric grouping by requested conditions, paired evaluation inputs,
+  full/compact ZIP checksums, and plot-only regeneration with sampler/optimizers
+  replaced by failing stubs to prove they are not invoked.
+* Exactly one six-cell active notebook, nbformat validation, compilation/imports,
+  Ruff lint/format and Python compilation.
 
-## Реальные предоставленные входы
+## Source/input inspection
 
-В `reports/input_audit.json` сохранён выполненный audit настоящего NPZ и pretrained
-DDPM: 70k sources, 56k corrupted, 10k original test, 1,065,153 UNet parameters.
-Четыре изображения, 10 reverse steps, 36 stochastic transitions; finite output,
-максимальная scheduler step ошибка 0, log-likelihood recomputation ошибка ~4.9e-4.
-Эти числа — технические проверки sampler, **не evaluation качества**.
+Read-only audit inspected the real conditional checkpoint and original NPZ:
+`reports/source_audit.json`. It records model/data hashes, ten embeddings, parameter
+count, allowed/internal/test source counts and class distributions. The known source
+is recognized as union-pretrained. No newly measured reward/FID/RL result is implied.
 
-## Что не заявляется
-
-Здесь не проводились новые полные GRPO runs на MNIST/GPU, не обучались полноценные
-новые classifiers/DDPM на всех данных и не измерялся эффект λ=.1 новой реализацией.
-Новых FID/task-success итогов нет. Saved notebook outputs сохранены отдельно с
-source hash и явной исторической маркировкой.
-
-Для подтверждения исследовательского эффекта выполните полный paired protocol,
-проверьте classifier accuracy, следите за D saturation и active groups, оцените
-несколько seeds и явно укажите train+test exposure импортированного DDPM.
+The original test suites are retained in the archive; applicable numerical tests
+were adapted to the single canonical implementation. Legacy data-generation,
+unconditional/online-D and categorical objectives are no longer active test targets.

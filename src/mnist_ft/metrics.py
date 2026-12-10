@@ -1,47 +1,83 @@
-"""Notebook feature metrics; these are MNIST encoder metrics, not Inception FID."""
+"""AM multi-scale dimension-normalized kernels and ridge Gaussian feature functionals."""
 
 import math
 import numpy as np
-import torch
 from sklearn.neighbors import NearestNeighbors
 from scipy.spatial.distance import cdist
 from .utils import stream_seed as _stream_seed
+import torch
 
 
-# Original deterministic KID subsampling protocol, fixed across methods.
+def fit_gaussian(z, ridge):
+    z = z.detach().double()
+    mean = z.mean(0)
+    delta = z - mean
+    covariance = delta.T @ delta / len(z)
+    covariance = covariance + ridge * torch.eye(z.shape[1], device=z.device, dtype=z.dtype)
+    return {
+        "mean": mean,
+        "covariance": covariance,
+        "precision": torch.linalg.inv(covariance),
+        "logdet": torch.linalg.slogdet(covariance)[1],
+    }
+
+
+def gaussian_log_density(z, gaussian):
+    delta = z.double() - gaussian["mean"]
+    quadratic = torch.einsum("bi,ij,bj->b", delta, gaussian["precision"], delta)
+    return (-0.5 * (quadratic + gaussian["logdet"] + z.shape[1] * math.log(2 * math.pi))).float()
+
+
+def gaussian_kl(p, q):
+    delta = p["mean"] - q["mean"]
+    return 0.5 * (
+        torch.trace(q["precision"] @ p["covariance"])
+        + delta @ q["precision"] @ delta
+        - len(delta)
+        + q["logdet"]
+        - p["logdet"]
+    )
+
+
+def kernel_matrix(x, y, bandwidths):
+    distance = (x.square().sum(1, keepdim=True) + y.square().sum(1)[None] - 2 * x @ y.T).clamp_min(
+        0
+    ) / x.shape[1]
+    return sum(torch.exp(-distance / (2 * bandwidth**2)) for bandwidth in bandwidths) / len(bandwidths)
+
+
+def mmd_squared(x, y, bandwidths):
+    xx, yy = kernel_matrix(x, x, bandwidths), kernel_matrix(y, y, bandwidths)
+    xy = kernel_matrix(x, y, bandwidths)
+    return (
+        (xx.sum() - xx.diagonal().sum()) / (len(x) * (len(x) - 1))
+        + (yy.sum() - yy.diagonal().sum()) / (len(y) * (len(y) - 1))
+        - 2 * xy.mean()
+    )
+
+
+def feature_frechet(x, y):
+    if min(len(x), len(y)) < 2:
+        return float("nan")
+    x, y = x.double(), y.double()
+    cx, cy = torch.cov(x.T), torch.cov(y.T)
+
+    def root(m):
+        values, vectors = torch.linalg.eigh((m + m.T) / 2)
+        return (vectors * values.clamp_min(0).sqrt()) @ vectors.T
+
+    a = root(cx)
+    return float(
+        ((x.mean(0) - y.mean(0)).square().sum() + torch.trace(cx + cy - 2 * root(a @ cy @ a))).clamp_min(0)
+    )
+
+
+def pairwise_distance(z):
+    return float(torch.pdist(z.float()).mean()) if len(z) > 1 else float("nan")
+
+
 def stream_seed(stream):
-    return _stream_seed(42, stream)
-
-
-def covariance(features):
-    x = features.double()
-    x = x - x.mean(0)
-    return x.T @ x / max(1, len(x) - 1)
-
-
-def sqrt_psd(matrix):
-    values, vectors = torch.linalg.eigh((matrix + matrix.T) / 2)
-    return (vectors * values.clamp_min(0).sqrt()) @ vectors.T
-
-
-def feature_frechet(a, b):
-    a, b = a.double(), b.double()
-    ca, cb = covariance(a), covariance(b)
-    middle = sqrt_psd(ca) @ cb @ sqrt_psd(ca)
-    value = (a.mean(0) - b.mean(0)).square().sum() + torch.trace(ca + cb - 2 * sqrt_psd(middle))
-    return float(value.clamp_min(0))
-
-
-def mmd_rbf(a, b, max_points=1500):
-    a, b = a[:max_points].float(), b[:max_points].float()
-    probe = torch.cat([a[:400], b[:400]])
-    squared = torch.pdist(probe).square()
-    bandwidth = squared[squared > 0].median().clamp_min(1e-6) if (squared > 0).any() else torch.tensor(1.0)
-
-    def kernel(x, y):
-        return torch.exp(-torch.cdist(x, y).square() / bandwidth)
-
-    return float(kernel(a, a).mean() + kernel(b, b).mean() - 2 * kernel(a, b).mean())
+    return _stream_seed(0, stream)
 
 
 def kid_polynomial(a, b, subsets=20, subset_size=500):
@@ -85,12 +121,6 @@ def manifold_metrics(reference, generated, k=5, max_points=2000):
     return float(precision), float(recall), float(coverage)
 
 
-def mean_pairwise_distance(features, max_points=1000):
-    if len(features) < 2:
-        return float("nan")
-    return float(torch.pdist(features[:max_points].float()).mean())
-
-
 def duplicate_metrics(features, images01, reference_features):
     if len(features) < 2:
         return {"feature_near_duplicate_fraction": float("nan"), "exact_duplicate_fraction": float("nan")}
@@ -105,30 +135,10 @@ def duplicate_metrics(features, images01, reference_features):
     )
     threshold = max(1e-6, float(np.quantile(reference_distances, 0.01)))
     quantized = (images01.mul(255).round().byte().numpy()).reshape(len(images01), -1)
-    unique = len({row.tobytes() for row in quantized})
+    unique_quantized = len({row.tobytes() for row in quantized})
+    unique = len({row.tobytes() for row in images01.contiguous().numpy().reshape(len(images01), -1)})
     return {
         "feature_near_duplicate_fraction": float(np.mean(distances < threshold)),
         "exact_duplicate_fraction": float(1 - unique / len(images01)),
+        "uint8_duplicate_fraction": float(1 - unique_quantized / len(images01)),
     }
-
-
-def image_noise_metrics(images01, noise_threshold=None):
-    """Non-optimized diagnostics; calibrate against clean/corrupted held-out MNIST."""
-    x = images01.float()
-    border = torch.zeros_like(x, dtype=torch.bool)
-    border[:, :, :4, :] = True
-    border[:, :, -4:, :] = True
-    border[:, :, :, :4] = True
-    border[:, :, :, -4:] = True
-    background = x[border].reshape(len(x), -1)
-    background_std = background.std(1, unbiased=False)
-    high_frequency = (x[:, :, :, 2:] - 2 * x[:, :, :, 1:-1] + x[:, :, :, :-2]).abs().mean((1, 2, 3))
-    result = {
-        "background_std_mean": float(background_std.mean()),
-        "background_std_median": float(background_std.median()),
-        "high_frequency_energy_mean": float(high_frequency.mean()),
-        "near_blank_fraction": float((x.mean((1, 2, 3)) < 0.035).float().mean()),
-    }
-    if noise_threshold is not None:
-        result["noisy_background_fraction"] = float((background_std > noise_threshold).float().mean())
-    return result

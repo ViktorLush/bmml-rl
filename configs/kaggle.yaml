@@ -1,4 +1,5 @@
-output: /kaggle/working/artifacts
-data:
-  path: /kaggle/working/data/mnist.npz
-  raw_root: /kaggle/working/data/raw
+output: /kaggle/working/results
+hardware:
+  accelerator: cuda
+  devices: [0, 1]
+  require_two_gpus: true

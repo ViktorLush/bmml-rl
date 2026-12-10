@@ -1,10 +1,12 @@
-# Reports
+# Verification and historical evidence
 
-`source_notebooks.json`: provenance supplied notebooks.
-`input_audit.json`: executed real NPZ/DDPM numerical audit (not RL results).
-`historical/`: saved original notebook outputs, not reproduced measurements.
-`validation.json`: actual local engineering verification.
+* `source_audit.json`: read-only audit of the actual source, source checkpoint and
+  dataset permissions/splits. No new scientific training.
+* `validation.json`, `pytest.xml`, `pytest-py313.xml`: actual local engineering verification.
+* `configuration_examples.json`: resolved GRPO-C+D and AM-MMD examples with
+  placeholder input paths, generated from the canonical YAMLs; no run results.
+* `historical/`: saved original notebook outputs, not the new protocol's results.
 
-New scientific measurements belong under the configured `artifacts/` directory,
-with the manifests and weights that produced them. No placeholder or synthetic
-scientific result tables are committed here.
+New measured scientific runs are written only under the configured ignored results
+directory, together with the exact shared artifacts/manifests that produced them.
+Earlier engineering reports are retained in `archive/legacy_grpo/reports`.
