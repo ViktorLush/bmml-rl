@@ -46,6 +46,14 @@ by the active branch. The current pipeline reads supplied Kaggle Inputs.
 * Common evaluation, regenerated PNG/PDF/SVG figures, bounded scientific report,
   full/compact checksum-indexed ZIPs and synthetic integration tests.
 
+## Concurrent repository updates
+
+Remote commits `c169655`, `f52b2e0` and `18ed7d2` arrived during the refactor.
+Their ImageNet64/DINO head and Wallaby preparation/download utilities are retained
+outside the MNIST suite. Merge integration added two missing encoder imports,
+removed a duplicate test import and applied Ruff formatting; it does not change
+the MNIST scientific implementation or use that head as its discriminator.
+
 ## Decisions affecting comparability
 
 The new seed/data/feature/discriminator/sampler protocol defines a **new study**.

@@ -224,3 +224,17 @@ equal updates or compute.
 
 Architecture and audit: [docs/SOURCE_AUDIT.md](docs/SOURCE_AUDIT.md).
 Changes and comparability decisions: [docs/CHANGELOG.md](docs/CHANGELOG.md).
+
+## Скачать ImageNet64 Wallaby с Яндекс Диска
+
+These separately maintained ImageNet64 utilities are outside the MNIST protocol.
+
+В архиве собран весь размеченный класс **Wallaby** из ImageNet-1k (ID `104`, WNID `n01877812`). Все 1 300 обучающих и 50 валидационных изображений уже подготовлены для U-ViT и сохранены как RGB-массивы `uint8` размером 3×64×64. Архив занимает 16,3 МиБ.
+
+Для скачивания выполните команду из корня репозитория.
+
+```bash
+bash scripts/wallaby/download_dataset.sh 'https://disk.360.yandex.ru/d/tY1PhWLMMdQhEw' data/wallaby
+```
+
+Скрипт скачает архив и распакует его в новый каталог `data/wallaby`. Путь для загрузчика модели — `data/wallaby/data/canonical_real`. [Подготовка набора и пример чтения](scripts/wallaby/README.md)

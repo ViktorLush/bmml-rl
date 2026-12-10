@@ -1,6 +1,6 @@
 {
   "date": "2026-12-11",
-  "scope": "engineering verification, synthetic CPU fixtures only; not scientific MNIST results",
+  "scope": "engineering verification: 32 MNIST synthetic CPU tests plus 2 existing ImageNet64 head utility tests; not scientific MNIST results",
   "scientific_base_commit": "b1fcb0bfb685a65ece66840046bafdfb374c1c80",
   "implementation_sha256": "d034f97e70b9305df2721bab296f01a34e8ecb7aa209c97d8be629c29da16329",
   "environment": {
@@ -23,22 +23,22 @@
   "test_runs": [
     {
       "python": "Python 3.11.15",
-      "tests": 32,
+      "tests": 34,
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "xml_seconds": 48.466,
-      "pytest_summary": "32 passed, 15 warnings in 48.47s",
+      "xml_seconds": 50.597,
+      "pytest_summary": "34 passed, 15 warnings in 50.60s",
       "xml_report": "reports/pytest.xml"
     },
     {
       "python": "Python 3.13.14",
-      "tests": 32,
+      "tests": 34,
       "failures": 0,
       "errors": 0,
       "skipped": 0,
-      "xml_seconds": 56.501,
-      "pytest_summary": "32 passed, 15 warnings in 56.50s",
+      "xml_seconds": 50.638,
+      "pytest_summary": "34 passed, 15 warnings in 50.64s",
       "xml_report": "reports/pytest-py313.xml"
     }
   ],
@@ -60,5 +60,11 @@
     "GPU throughput and wall-time benchmarks"
   ],
   "scientific_results_fabricated": false,
-  "warning_scope": "Dependency deprecations and a macOS physical-core-count fallback in joblib; 15 warnings per run."
+  "warning_scope": "Dependency deprecations and a macOS physical-core-count fallback in joblib; 15 warnings per run.",
+  "concurrent_remote_commits_preserved": [
+    "c169655",
+    "f52b2e0",
+    "18ed7d2"
+  ],
+  "mnist_scientific_code_changed_by_merge": false
 }

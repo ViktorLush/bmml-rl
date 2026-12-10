@@ -6,8 +6,9 @@ scientific result. Actual counts/durations and environment are recorded in
 CUDA, Tesla T4 performance, Kaggle execution and cross-GPU bitwise identity remain
 unverified without that hardware/runtime.
 
-Final local runs: **32 passed** on Python 3.11.15 and **32 passed** on Python
-3.13.14, with no failures or skips. Each emitted 15 dependency warnings
+Final local runs after integrating concurrent remote updates: **34 passed** on
+Python 3.11.15 and **34 passed** on Python 3.13.14 (32 MNIST tests plus two
+ImageNet64 head utility tests), with no failures or skips. Each emitted 15 dependency warnings
 (deprecations and a macOS physical-core-count fallback in joblib). Ruff lint,
 format checking, compilation and offline wheel build also passed. The wheel was
 inspected for its packaged YAML registry and reference metadata.

@@ -19,3 +19,4 @@ results-*/
 *.safetensors
 *.bin
 *.pending
+!checkpoints/discriminator_dino_r1_step_1000.pt
