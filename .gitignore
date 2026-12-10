@@ -13,3 +13,4 @@ dist/
 checkpoints/*
 !checkpoints/README.md
 !checkpoints/p080_sigma035_train_test_seed0_conditional/
+!checkpoints/discriminator_dino_r1_step_1000.pt
