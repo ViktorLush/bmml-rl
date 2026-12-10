@@ -243,10 +243,10 @@ bash scripts/wallaby/download_dataset.sh 'https://disk.360.yandex.ru/d/tY1PhWLMM
 
 В экспериментах с Wallaby исходной моделью служит предобученный U-ViT-M/4 для 1 000 классов ImageNet. Чекпойнт `imagenet64_uvit_mid.pth` весит 499,6 МиБ. [Веса авторов модели](https://drive.google.com/file/d/1igVgRY7-A0ZV3XqdNcMGOnIGOxKr9azv/view)
 
-Для скачивания из копии на Яндекс Диске подставьте публичную ссылку на файл и выполните команду из корня репозитория.
+Для скачивания с Яндекс Диска выполните команду из корня репозитория.
 
 ```bash
-bash scripts/download_uvit.sh 'ССЫЛКА_НА_ФАЙЛ_ВЕСОВ'
+bash scripts/download_uvit.sh 'https://disk.360.yandex.ru/d/knwHzZKayJulxQ'
 ```
 
 Скрипт сохранит `state_dict` в `assets/imagenet64_uvit_mid.pth`. Для генерации валлаби на сервере используйте условие класса `104`. [Архитектура U-ViT из эксперимента](https://github.com/baofff/U-ViT/blob/ce551708dc9cde9818d2af7d84dfadfeb7bd9034/libs/uvit.py)
