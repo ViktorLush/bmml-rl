@@ -6,6 +6,7 @@ __pycache__/
 .ipynb_checkpoints/
 .DS_Store
 artifacts/
+/assets/imagenet64_uvit_mid.pth
 data/
 *.egg-info/
 build/
