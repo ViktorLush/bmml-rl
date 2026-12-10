@@ -1,0 +1,45 @@
+# Three class conditional AM arms on the digits 5 to 9, 500 iterations, seed 0.
+# The fields are the `Config` of mnist_distributional_rl.py. `runs` lists the three arms, one run per arm.
+# `source_root` holds the stored data set and the folder of the conditional checkpoint, `source_run`.
+# Other settings are those of the 500 iteration run of 2026-12-04.
+source_root: "inputs"
+source_run: "p080_sigma035_train_test_seed0_conditional"
+dataset_name: "mnist_train_test_p0.80_sigma0.35_seed42.npz"
+output_root: "results"
+experiment: "conditional_digits5to9_seed0_500iterations"
+download_shared_if_missing: false
+shared_folder: "https://drive.google.com/drive/folders/1FYuEu2oFMNileqp9khNWiS32D861chLw"
+target_digit: null
+conditional: true
+target_digits: [5, 6, 7, 8, 9]
+runs: ["am_mmd"]
+seeds: [0]
+split_seed: 2026
+holdout_fraction: 0.2
+classifier_epochs: 12
+discriminator_updates: 400
+feature_dim: 32
+sampler_steps: 100
+clip_x0: true
+iterations: 500
+rollout_size: 64
+group_size: 16
+training_times: 8
+ppo_epochs: 2
+learning_rate: 1e-05
+clip_ratio: 0.1
+advantage_normalization: "group_std"
+reference_strength: 0.1
+max_grad_norm: 1.0
+stats_size: 512
+stats_refresh_every: 5
+covariance_ridge: 0.05
+category_smoothing: 0.01
+mmd_bandwidths: [0.5, 1.0, 2.0]
+eval_size: 512
+eval_every: 20
+eval_seed: 81023
+save_every: 5
+max_microbatch: 2048
+memory_fraction: 0.8
+initial_eta_minutes: [60, 90]
