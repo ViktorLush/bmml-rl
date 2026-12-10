@@ -31,6 +31,7 @@ Diffusers **0.35.2**, CPU Apple Silicon. Для полной работы рек
 CI выполняет CPU-тесты на Python 3.11/3.13; сам CI в этой сессии не запускался.
 
 ```bash
+git clone https://github.com/ViktorLush/bmml-rl.git mnist-ft
 cd mnist-ft
 uv sync --frozen --extra dev --python 3.11
 uv run mnist-ft --help
@@ -272,4 +273,5 @@ provenance checks и побитовое совпадение uninterrupted/resum
 Не коммитьте `.venv`, generated data/checkpoints или новые метрики без provenance.
 Локальные metadata и источники сохраняют происхождение; проверьте права на
 предоставленные PDFs/notebooks перед публичным распространением.
-Remote URL не задан; код сам ничего не публикует и не отправляет в Kaggle/GitHub.
+GitHub: https://github.com/ViktorLush/bmml-rl. Код pipeline сам не публикует
+данные или результаты в Kaggle/GitHub.
