@@ -1,0 +1,42 @@
+{
+  "kind": "input_and_numerical_audit_only",
+  "device": "cpu",
+  "torch": "2.8.0",
+  "dataset_sha256": "6e78e2eb72e592059f3325ea1e41471d0e902ad92185a3f24d0b009b55228b96",
+  "pipeline_tree_sha256": "25bf6acfea2190431456e1f12ba6d90f309328658b4d2e5f60a407d83d0b8371",
+  "metadata": {
+    "corruption": "additive_gaussian_clipped_uint8",
+    "corruption_fraction": 0.8,
+    "corruption_seed": 42,
+    "corruption_sigma": 0.35,
+    "dataset_split": "train+test",
+    "schema_version": 1,
+    "size": 70000,
+    "source_md5": {
+      "t10k-images-idx3-ubyte.gz": "9fb629c4189551a2d022fa330f9573f3",
+      "t10k-labels-idx1-ubyte.gz": "ec29112dd5afa0611ce80d1b7f02629c",
+      "train-images-idx3-ubyte.gz": "f68b3c2dcbeaaa9fbdd348bbdeb94873",
+      "train-labels-idx1-ubyte.gz": "d53e105ee54ea40749a09fcbcd1e9432"
+    }
+  },
+  "source_count": 70000,
+  "corrupted_count": 56000,
+  "split_sizes": {
+    "reward_train": 27000,
+    "reward_val": 3000,
+    "evaluation_train": 27000,
+    "evaluation_val": 3000,
+    "discriminator_train": 54000,
+    "discriminator_val": 6000,
+    "train": 60000,
+    "test": 10000
+  },
+  "model_parameters": 1065153,
+  "finite_samples": true,
+  "steps": 10,
+  "samples": 4,
+  "stochastic_transitions": 36,
+  "likelihood_max_abs_error": 0.00048828125,
+  "scheduler_step_max_abs_error": 0.0,
+  "limitation": "No scientific RL training/evaluation was performed by this audit."
+}

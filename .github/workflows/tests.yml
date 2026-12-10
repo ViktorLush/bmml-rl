@@ -1,0 +1,23 @@
+name: tests
+on: [push, pull_request]
+jobs:
+  cpu:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.11", "3.13"]
+    env:
+      MPLBACKEND: Agg
+      MPLCONFIGDIR: /tmp/mnist-ft-mpl
+      UV_PYTHON: ${{ matrix.python }}
+      HF_HUB_OFFLINE: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: '0.11.24'
+          enable-cache: true
+      - run: uv sync --frozen --extra dev --python ${{ matrix.python }}
+      - run: uv run --frozen ruff check src tests scripts
+      - run: uv run --frozen ruff format --check src tests scripts
+      - run: uv run --frozen pytest -q

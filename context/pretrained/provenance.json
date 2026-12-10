@@ -1,0 +1,13 @@
+{
+  "author_repo": "1aurent/ddpm-mnist",
+  "author_revision": "e6ee37a720cd5c9b48fa5be809e5926f49f38246",
+  "model_and_diffusion_config": "published",
+  "learning_rate_and_warmup": "reconstructed_from_tensorboard",
+  "batch_and_train_test_union": "inferred_from_1094_batches_per_epoch",
+  "optimizer_precision_and_seed": "official_tutorial_defaults_not_author_verified",
+  "published_log_steps": 17856,
+  "published_log_elapsed_seconds": 2486.327752828598,
+  "published_log_batches_per_epoch": 1094,
+  "inferred_lr_horizon": 54700,
+  "dataset_sha256": "6e78e2eb72e592059f3325ea1e41471d0e902ad92185a3f24d0b009b55228b96"
+}

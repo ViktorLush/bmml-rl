@@ -1,0 +1,14 @@
+{
+  "kind": "historical_saved_outputs_not_reproduced",
+  "notebook": "notebook926290d9c3-2.ipynb",
+  "source_sha256": "1b0ccd454ff6e7fb5c6dbf574c5fbb9858cd88697dd705b1b3eec75440440311",
+  "extracted": [
+    "cell_05_output_00.csv",
+    "cell_14_output_04.csv",
+    "cell_24_output_05.csv",
+    "cell_26_output_03.csv",
+    "cell_26_output_04.csv",
+    "cell_30_output_15.md"
+  ],
+  "limitations": "Saved tables can be truncated by pandas (...); no missing values were reconstructed. Original result ZIP and final RL/classifier checkpoint files were not in mnist-ft/context."
+}

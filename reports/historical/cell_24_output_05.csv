@@ -1,0 +1,3 @@
+,signature,name,lambda_dist,iterations,wall_seconds,device
+0,e5daf192fcbbe273f938bc00efd0c8fde3d9ac7752e69b...,grpo_baseline,0.0,100,437.326383,cuda:0
+1,3b6b306c8b559631430217c7ca9013704020ecd477239a...,grpo_discriminator,0.1,100,633.712919,cuda:1

@@ -1,0 +1,24 @@
+{
+  "notebook926290d9c3-2.ipynb": {
+    "sha256": "1b0ccd454ff6e7fb5c6dbf574c5fbb9858cd88697dd705b1b3eec75440440311",
+    "cells": 32,
+    "executed_cells": 16,
+    "output_count": 52,
+    "errors": [],
+    "text_output_tail": [
+      "Loading pipeline components...:   0%|          | 0/2 [00:00<?, ?it/s]",
+      "<Figure size 1760x390 with 48 Axes>",
+      "<Figure size 1500x400 with 3 Axes>",
+      "<IPython.core.display.Markdown object>",
+      "Exported /kaggle/working/mnist_grpo_results_full_seed42.zip MB 380.8\n"
+    ]
+  },
+  "mnist_grpo_discriminator.ipynb": {
+    "sha256": "fc029deb253640f334ad50af4888b3f65c6a19d3339a06d509a6168556a3c153",
+    "cells": 32,
+    "executed_cells": 0,
+    "output_count": 0,
+    "errors": [],
+    "text_output_tail": []
+  }
+}

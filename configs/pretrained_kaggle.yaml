@@ -1,0 +1,6 @@
+# Overlay AFTER unconditional.yaml; edit paths for your attached Dataset layout.
+# Conditional pretrained models require a matching conditional config instead.
+data:
+  import_npz: /kaggle/input/datasets/viktor7/files-for-diff/mnist_ddpm_1aurent/mnist_train_test_p0.80_sigma0.35_seed42.npz
+pretrain:
+  pretrained_path: /kaggle/input/datasets/viktor7/files-for-diff/mnist_ddpm_1aurent/p080_sigma035_train_test_seed0/pipeline

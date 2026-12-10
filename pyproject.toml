@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools==80.9.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mnist-distributional-rl"
+version = "0.1.0"
+description = "Reproducible DDPM GRPO with online distributional regularization on MNIST"
+requires-python = ">=3.11,<3.14"
+dependencies = [
+  "torch==2.8.0", "torchvision==0.23.0", "diffusers==0.35.2",
+  "numpy==2.2.6", "scipy==1.15.3", "scikit-learn==1.6.1",
+  "matplotlib==3.10.3", "pandas==2.2.3", "PyYAML==6.0.2",
+  "safetensors==0.6.2", "huggingface-hub==0.34.4",
+]
+[project.optional-dependencies]
+dev = ["pytest==8.4.0", "ruff==0.11.13", "nbformat==5.10.4"]
+[project.scripts]
+mnist-ft = "mnist_ft.cli:main"
+[tool.setuptools.packages.find]
+where = ["src"]
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+[tool.ruff]
+line-length = 110
+[tool.setuptools.package-data]
+mnist_ft = ["defaults.yaml"]

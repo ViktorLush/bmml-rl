@@ -1,0 +1,5 @@
+# Historical DDPM was unconditional and saw the train+test union.
+model:
+  conditional: false
+data:
+  pretrain_split: train_test

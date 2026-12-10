@@ -1,0 +1,91 @@
+{
+  "global_step": 17856,
+  "next_epoch": 16,
+  "next_batch": 352,
+  "signature": {
+    "settings": {
+      "train_batch_size": 64,
+      "num_epochs": 50,
+      "learning_rate": 0.0001,
+      "lr_warmup_steps": 500,
+      "adam_beta1": 0.9,
+      "adam_beta2": 0.999,
+      "adam_epsilon": 1e-08,
+      "weight_decay": 0.01,
+      "gradient_accumulation_steps": 1,
+      "max_grad_norm": 1.0,
+      "mixed_precision": "fp16",
+      "seed": 0,
+      "corruption_seed": 42,
+      "corruption_fraction": 0.8,
+      "corruption_sigma": 0.35,
+      "dataset_split": "train+test",
+      "eval_batch_size": 16,
+      "num_inference_steps": 1000,
+      "sample_seed": 0,
+      "save_image_epochs": 10,
+      "run_name": "p080_sigma035_train_test_seed0"
+    },
+    "dataset_sha256": "6e78e2eb72e592059f3325ea1e41471d0e902ad92185a3f24d0b009b55228b96",
+    "unet_config": {
+      "_class_name": "UNet2DModel",
+      "_diffusers_version": "0.22.0.dev0",
+      "act_fn": "silu",
+      "add_attention": true,
+      "attention_head_dim": 8,
+      "attn_norm_num_groups": null,
+      "block_out_channels": [
+        32,
+        64,
+        32
+      ],
+      "center_input_sample": false,
+      "class_embed_type": null,
+      "down_block_types": [
+        "DownBlock2D",
+        "AttnDownBlock2D",
+        "DownBlock2D"
+      ],
+      "downsample_padding": 1,
+      "downsample_type": "conv",
+      "dropout": 0.0,
+      "flip_sin_to_cos": true,
+      "freq_shift": 0,
+      "in_channels": 1,
+      "layers_per_block": 2,
+      "mid_block_scale_factor": 1,
+      "norm_eps": 1e-05,
+      "norm_num_groups": 32,
+      "num_class_embeds": null,
+      "out_channels": 1,
+      "resnet_time_scale_shift": "default",
+      "sample_size": 28,
+      "time_embedding_type": "positional",
+      "up_block_types": [
+        "UpBlock2D",
+        "AttnUpBlock2D",
+        "UpBlock2D"
+      ],
+      "upsample_type": "conv"
+    },
+    "diffusion_config": {
+      "_class_name": "DDPMScheduler",
+      "_diffusers_version": "0.22.0.dev0",
+      "beta_end": 0.02,
+      "beta_schedule": "linear",
+      "beta_start": 0.0001,
+      "clip_sample": true,
+      "clip_sample_range": 1.0,
+      "dynamic_thresholding_ratio": 0.995,
+      "num_train_timesteps": 1000,
+      "prediction_type": "epsilon",
+      "sample_max_value": 1.0,
+      "steps_offset": 0,
+      "thresholding": false,
+      "timestep_spacing": "leading",
+      "trained_betas": null,
+      "variance_type": "fixed_small"
+    },
+    "lr_schedule_steps": 54700
+  }
+}

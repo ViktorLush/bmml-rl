@@ -1,0 +1,5 @@
+# Default new study: conditional DDPM, training sources only.
+model:
+  conditional: true
+data:
+  pretrain_split: train

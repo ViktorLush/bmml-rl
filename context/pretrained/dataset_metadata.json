@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "dataset_split": "train+test",
+  "size": 70000,
+  "corruption_fraction": 0.8,
+  "corruption_sigma": 0.35,
+  "corruption_seed": 42,
+  "corruption": "additive_gaussian_clipped_uint8",
+  "source_md5": {
+    "train-images-idx3-ubyte.gz": "f68b3c2dcbeaaa9fbdd348bbdeb94873",
+    "train-labels-idx1-ubyte.gz": "d53e105ee54ea40749a09fcbcd1e9432",
+    "t10k-images-idx3-ubyte.gz": "9fb629c4189551a2d022fa330f9573f3",
+    "t10k-labels-idx1-ubyte.gz": "ec29112dd5afa0611ce80d1b7f02629c"
+  },
+  "sha256": "6e78e2eb72e592059f3325ea1e41471d0e902ad92185a3f24d0b009b55228b96"
+}

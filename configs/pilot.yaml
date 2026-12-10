@@ -1,0 +1,9 @@
+rl:
+  iterations: 15
+  transition_minibatch: 64
+  monitor_every: 5
+  checkpoint_every: 5
+  discriminator_warmup_steps: 30
+  discriminator_steps: 1
+evaluation:
+  samples: 1000
