@@ -225,28 +225,21 @@ equal updates or compute.
 Architecture and audit: [docs/SOURCE_AUDIT.md](docs/SOURCE_AUDIT.md).
 Changes and comparability decisions: [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
-## Скачать ImageNet64 Wallaby с Яндекс Диска
+## Скачать датасет Wallaby и генератор U-ViT для ImageNet64
 
 These separately maintained ImageNet64 utilities are outside the MNIST protocol.
 
 В архиве собран весь размеченный класс **Wallaby** из ImageNet-1k (ID `104`, WNID `n01877812`). Все 1 300 обучающих и 50 валидационных изображений уже подготовлены для U-ViT и сохранены как RGB-массивы `uint8` размером 3×64×64. Архив занимает 16,3 МиБ.
 
-Для скачивания выполните команду из корня репозитория.
+В экспериментах с Wallaby исходной моделью служит предобученный U-ViT-M/4 для 1 000 классов ImageNet. Чекпойнт `imagenet64_uvit_mid.pth` весит 499,6 МиБ. [Веса авторов модели](https://drive.google.com/file/d/1igVgRY7-A0ZV3XqdNcMGOnIGOxKr9azv/view)
+
+Выполните обе команды из корня репозитория.
 
 ```bash
 bash scripts/wallaby/download_dataset.sh 'https://disk.360.yandex.ru/d/tY1PhWLMMdQhEw' data/wallaby
-```
-
-Скрипт скачает архив и распакует его в новый каталог `data/wallaby`. Путь для загрузчика модели — `data/wallaby/data/canonical_real`. [Подготовка набора и пример чтения](scripts/wallaby/README.md)
-
-## Скачать генератор U-ViT для ImageNet64
-
-В экспериментах с Wallaby исходной моделью служит предобученный U-ViT-M/4 для 1 000 классов ImageNet. Чекпойнт `imagenet64_uvit_mid.pth` весит 499,6 МиБ. [Веса авторов модели](https://drive.google.com/file/d/1igVgRY7-A0ZV3XqdNcMGOnIGOxKr9azv/view)
-
-Для скачивания с Яндекс Диска выполните команду из корня репозитория.
-
-```bash
 bash scripts/download_uvit.sh 'https://disk.360.yandex.ru/d/knwHzZKayJulxQ'
 ```
 
-Скрипт сохранит `state_dict` в `assets/imagenet64_uvit_mid.pth`. Для генерации валлаби на сервере используйте условие класса `104`. [Архитектура U-ViT из эксперимента](https://github.com/baofff/U-ViT/blob/ce551708dc9cde9818d2af7d84dfadfeb7bd9034/libs/uvit.py)
+Скрипт датасета скачает архив и распакует его в новый каталог `data/wallaby`. Путь для загрузчика модели — `data/wallaby/data/canonical_real`. [Подготовка набора и пример чтения](scripts/wallaby/README.md)
+
+Скрипт генератора сохранит `state_dict` в `assets/imagenet64_uvit_mid.pth`. Для генерации валлаби на сервере используйте условие класса `104`. [Архитектура U-ViT из эксперимента](https://github.com/baofff/U-ViT/blob/ce551708dc9cde9818d2af7d84dfadfeb7bd9034/libs/uvit.py)
