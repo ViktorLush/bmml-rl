@@ -4,10 +4,10 @@
 
 ## Скачать с Яндекс Диска
 
-После публикации файла `wallaby_real_uint8_latest.zip` подставьте его ссылку. Второй аргумент задаёт новый каталог. Третьим аргументом можно передать SHA-256 из `dataset_build_report.json`.
+Выполните команду из корня репозитория. Второй аргумент задаёт новый каталог. Третьим аргументом можно передать SHA-256 из `dataset_build_report.json`.
 
 ```bash
-bash scripts/wallaby/download_dataset.sh "$WALLABY_DISK_URL" data/wallaby
+bash scripts/wallaby/download_dataset.sh 'https://disk.360.yandex.ru/d/tY1PhWLMMdQhEw' data/wallaby
 ```
 
 Скрипту нужны Bash, curl и Python 3. По умолчанию он скачивает и распаковывает набор. Третий аргумент включает сверку SHA-256 архива, идентификатора снапшота и содержимого файлов. Корень данных для модели — `data/wallaby/data/canonical_real`. Сборщик сохраняет рядом с ZIP контрольную сумму в `.zip.json` и отчёт.
