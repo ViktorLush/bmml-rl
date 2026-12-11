@@ -543,6 +543,44 @@ def test_full_checkpoint_resume_matches_uninterrupted_run(setup, tmp_path, monke
     torch.testing.assert_close(one["rng"]["torch"], two["rng"]["torch"])
 
 
+def test_sft_arm_runs_end_to_end_without_a_reward(setup, tmp_path):
+    """The `sft` branch of `run_method`: the loss of every iteration, the evaluations, the weights, the report."""
+    cfg, base, sampler, features, evaluator, data = setup
+    cfg.runs = ("sft",)
+    inception, references = toy_references(cfg, data, evaluator)
+    labels = rl.condition_labels(cfg, 8, sampler.device)
+    statistics = sampler.sample(base, base, 8, 4, labels=labels)
+    folder = tmp_path / "sft"
+    folder.mkdir()
+    run = folder / "sft_seed0"
+    before = {key: value.clone() for key, value in base.state_dict().items()}
+    report = rl.run_method("sft", 0, base, sampler, features, evaluator, None, inception, references, data, cfg,
+                           folder, statistics, statistics, 4)
+    assert report["complete"] and report["iterations"] == cfg.iterations == 2
+    assert report["reward_scale"] is None
+    # Every iteration carries the loss of the denoising objective and no reward
+    assert [row["iteration"] for row in report["history"]] == [1, 2]
+    assert all("loss" in row and "reward_mean" not in row for row in report["history"])
+    assert all(float(row["loss"]) == row["loss"] and np.isfinite(row["loss"]) for row in report["history"])
+    # The presentations are counted against the real train images alone
+    assert report["sft_data_presentations"] == cfg.iterations * cfg.rollout_size
+    assert report["sft_effective_epochs"] == pytest.approx(cfg.iterations * cfg.rollout_size / len(data["target_x"]))
+    for iteration in range(1, cfg.iterations + 1):
+        saved = json.loads((run / f"eval_{iteration:05d}.json").read_text())
+        assert saved["iteration"] == iteration and saved["target_class_rate"] >= 0
+    checkpoint = torch.load(run / "checkpoint.pt", weights_only=False)
+    assert checkpoint["reward"] is None and checkpoint["iteration"] == cfg.iterations
+    assert (run / "uvit.pt").exists()
+    trained = torch.load(run / "uvit.pt", weights_only=True)
+    assert any(not torch.equal(before[key], trained[key]) for key in before), "SFT leaves the policy untouched"
+    assert all(torch.equal(before[key], value) for key, value in base.state_dict().items()), "The base model moved"
+    # The plotting tail of the suite: on a headless backend, `plt.show` of a desktop backend would block the test
+    import matplotlib
+    matplotlib.use("Agg", force=True)
+    rl.plot_results(folder, [report])
+    assert (folder / "metrics.png").exists()
+
+
 def test_dino_encoder_resizes_normalizes_and_keeps_the_graph():
     """The real `DinoV2RewardEncoder.forward` around a stand-in network, no weights."""
     seen = {}
