@@ -1,4 +1,4 @@
 name: imagenet
 path: data/wallaby/data/canonical_real
 target_class: 104
-split_file: pkg://imagenet_ft/wallaby_split_train1000_holdout300.json
+split_file: pkg://distributional_rl.data/wallaby_split_train1000_holdout300.json

@@ -1,7 +1,8 @@
 import numpy as np
 import pytest
-from mnist_ft.config import load_config
-from mnist_ft.data import load_data, make_splits, validate_dataset
+
+from distributional_rl.config.mnist import load_config
+from distributional_rl.data.mnist import load_data, make_splits, validate_dataset
 
 
 def test_permission_boundary_and_splits(config):
@@ -48,12 +49,12 @@ def test_strict_configuration_and_registry():
 
 @pytest.mark.parametrize("audited", [False, True])
 def test_saved_protocol_remains_compatible(audited):
+    import json
     from copy import deepcopy
     from pathlib import Path
-    import json
 
-    from mnist_ft.cli import _snapshot
-    from mnist_ft.provenance import verify_protocol
+    from distributional_rl.mnist_cli import _snapshot
+    from distributional_rl.runtime.provenance import verify_protocol
 
     root = Path(__file__).resolve().parents[1]
     examples = json.loads((root / "reports/configuration_examples.json").read_text())["examples"]

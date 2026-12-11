@@ -2,16 +2,19 @@
 
 import copy
 import importlib.util
-from pathlib import Path
 import sys
+from pathlib import Path
+
 import numpy as np
 import pytest
 import torch
 from torch import nn
-from mnist_ft.diffusion import DDPMSampler, normal_log_prob, rollout_labels
-from mnist_ft.optimizers import grpo_update, am_update, lean_adjoints, group_advantages
-from mnist_ft.utils import freeze, isolated_rng, model_hash
-from mnist_ft.profiling import optimizer_config
+
+from distributional_rl.methods.adjoint_matching import am_update, lean_adjoints
+from distributional_rl.methods.grpo import group_advantages, grpo_update
+from distributional_rl.runtime.mnist import freeze, isolated_rng, model_hash
+from distributional_rl.samplers.mnist import DDPMSampler, normal_log_prob, rollout_labels
+from distributional_rl.training.mnist_profiling import optimizer_config
 
 SCHEDULE = {
     "num_train_timesteps": 20,

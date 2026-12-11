@@ -38,9 +38,42 @@ independent observation of an external training run.
 
 ## 2. Clone and run the CLI
 
-The [Kaggle instructions in the README](../README.md#запуск-в-kaggle-из-ячейки) provide complete Bash cells for clone/install, single-run training and the two-GPU MNIST suite. Replace the example Input paths and run them in an ordinary Kaggle notebook. [The example notebook](../notebooks/run_experiments.ipynb) invokes the same commands.
+Select **GPU T4 × 2** and enable Internet for setup. Run the following two cells in a Kaggle notebook. The first installs the branch containing the composed recipes. Set `BMML_BRANCH` or edit the branch name to select another published branch. Keep the printed commit SHA with the results for resuming the same implementation.
 
-The default matrix pairs GRPO/AM for class, discriminator, class plus discriminator at 0.03 and 0.1, and conditional MMD. To select a subset, pass `--all --set 'run.experiments=[grpo_class,am_class]'`. Every worker reads the resolved configuration for its selected recipe.
+```bash
+%%bash
+set -euo pipefail
+repo=/kaggle/working/bmml-rl
+branch=${BMML_BRANCH:-refactor/composed-training-recipes}
+if [[ -d "$repo/.git" ]]; then
+    git -C "$repo" switch "$branch"
+else
+    git clone --branch "$branch" https://github.com/ViktorLush/bmml-rl.git "$repo"
+fi
+git -C "$repo" rev-parse HEAD
+python -m pip install --no-cache-dir -e "$repo"
+```
+
+Replace the example input paths in the second cell. The default matrix pairs GRPO and AM on the class reward, discriminator, class plus discriminator at 0.03 and 0.1, and conditional MMD. The CLI writes logs and checkpoints under `run.output`.
+
+```bash
+%%bash
+set -euo pipefail
+args=(
+    -cn train_midtrain_mnist_grpo_class --all
+    --set data.path=/kaggle/input/my-mnist/mnist.npz
+    --set backbone.pretrained_path=/kaggle/input/my-ddpm/pipeline
+    --set run.output=/kaggle/working/results
+)
+# To run only the paired MMD experiments, uncomment this line.
+# args+=(--set 'run.experiments=[grpo_mmd,am_mmd]')
+for stage in audit prepare train evaluate report; do
+    mnist-ft "$stage" "${args[@]}"
+done
+mnist-ft export "${args[@]}" --both
+```
+
+The packaged notebook runs the same commands and accepts the same input paths. The README also gives single-run training and evaluation examples. [Kaggle notebook](../notebooks/run_experiments.ipynb) · [Single-run commands](../README.md#запуск-в-kaggle-из-ячейки)
 
 ## 3. Monitor the run
 
@@ -103,4 +136,10 @@ both original input artifacts attached. Use the same repository commit/scientifi
 implementation that produced the checkpoints; the package refuses incompatible
 resume. The compact ZIP intentionally lacks optimizer states and cannot resume RL.
 
-To regenerate only the plots after moving a complete results directory, use `mnist-ft report` with the original recipe, `--all`, `--set run.output=/kaggle/working/results`, `--set data.path=null` and `--set backbone.pretrained_path=null`. The stage reads the verified artifacts.
+To regenerate plots and the report after moving a complete results directory, select the original recipe and point it at the restored artifacts.
+
+```bash
+mnist-ft report -cn train_midtrain_mnist_grpo_class --all \
+  --set run.output=/kaggle/working/results \
+  --set data.path=null --set backbone.pretrained_path=null
+```

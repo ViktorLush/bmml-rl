@@ -14,7 +14,7 @@
 На сервере проекта клонируйте репозиторий и установите зависимости. Поддерживаются Python 3.11–3.13 и CUDA. Просмотр конфигурации обходится без загрузки моделей.
 
 ```bash
-git clone https://github.com/ViktorLush/bmml-rl.git
+git clone --branch refactor/composed-training-recipes https://github.com/ViktorLush/bmml-rl.git
 cd bmml-rl
 uv sync --frozen --extra dev --python 3.11
 uv run python train.py --list
@@ -60,7 +60,7 @@ git rev-parse HEAD
 python -m pip install --no-cache-dir -e .
 ```
 
-Следующая ячейка запускает один эксперимент обычными командами. Замените примеры путей на пути подключённых Inputs. В каждой `%%bash`-ячейке снова выполните `cd`: рабочий каталог и переменные Bash между ячейками не сохраняются.
+Следующая ячейка запускает один эксперимент обычными командами. Флаг `--print-config` выводит все параметры с учётом рецепта и переданных значений. Любое поле компонента можно задать аргументом `группа.поле=значение` и передать тот же массив аргументов в обучение и оценку. Замените примеры путей на пути подключённых Inputs. В каждой `%%bash`-ячейке снова выполните `cd`: рабочий каталог и переменные Bash между ячейками не сохраняются.
 
 ```bash
 %%bash
@@ -167,11 +167,13 @@ uv run python calc_metrics.py -cn train_midtrain_imagenet_am_class_mmd \
 | Каталог | Содержимое |
 |---|---|
 | `src/configs/` | Hydra-рецепты и параметры компонентов |
-| `src/distributional_rl/` | Общие переходы DDPM, GRPO, lean AM, SFT и команды запуска |
-| `src/mnist_ft/` | Условный DDPM, сетка времени, выборки по запрошенной цифре, награды и оценка MNIST |
-| `src/imagenet_ft/` | Загрузчик Wallaby, U-ViT, сетка VP, замороженные сети, награды и оценка ImageNet64 |
+| `src/distributional_rl/data/`, `models/`, `samplers/` | Данные и разбиения, DDPM для MNIST и U-ViT для ImageNet64, общие переходы и сетки времени для каждой задачи |
+| `src/distributional_rl/methods/`, `rewards/` | Шаги GRPO, lean AM и SFT. Цели и калибровка наград для каждого датасета |
+| `src/distributional_rl/config/`, `training/`, `runtime/` | Сборка эксперимента из рецепта, обучение, работа с устройствами, происхождение весов и восстановление |
+| `src/distributional_rl/evaluation/`, `metrics/`, `reporting/` | Парная генерация, измерения, отчёты и экспорт |
+| `compat/mnist_ft/` | Исторические пути импорта для скриптов и сохранённых объектов MNIST |
 | `scripts/`, `notebooks/` | Подготовка данных, скачивание весов и запуск экспериментов |
 | `tests/` | Сборка конфигов, численные проверки, восстановление и экспорт |
 | `archive/`, `reports/historical/` | Исходные реализации и результаты прежних протоколов |
 
-Для проверки на сервере выполните `uv run pytest -q`. Статические проверки запускаются командой `uv run ruff check src tests scripts train.py inference.py calc_metrics.py`.
+Для проверки на сервере выполните `uv run pytest -q`. Статические проверки запускаются командой `uv run ruff check src compat tests scripts train.py inference.py calc_metrics.py`. [Результаты проверки и границы прогона](docs/VALIDATION.md)

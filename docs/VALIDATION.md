@@ -1,4 +1,24 @@
-# MNIST v0.2 validation record
+# Validation records
+
+## Composed recipes on the project server
+
+The installed wheel was exercised on av-ml-3 with the current MNIST audit and reporting protocol. All 37 public recipes and both test fixtures compose from the packaged YAMLs. The Kaggle notebook test runs its Bash argument expansion and checks all six commands against the installed CLI.
+
+| Check | Result |
+|---|---|
+| Installed wheel, Python 3.11.18 with CUDA | 131 passed, one optional comparison skipped because the external `imagenet64_rl.soc_am.pipeline` module was unavailable. |
+| Installed wheel, Python 3.13.14 on CPU | 129 passed, three skipped. The two additional tests require CUDA and passed in the Python 3.11 run. |
+| MNIST console commands | On a synthetic CPU fixture, `bmml-train`, `bmml-evaluate` and `bmml-metrics` ran consecutively. A GRPO worker completed two iterations and four updates. All 24 distribution metrics computed on saved samples agreed with the online evaluation (absolute tolerance 1e-8, relative tolerance 1e-9). |
+| MNIST resume from v0.2 | GRPO-class and AM-MMD resumed from iteration 1 to 2. Each matched the original continuation on all 65 policy tensors, AdamW state, per-sample rewards and non-timing logs. Exported safetensors matched byte for byte. |
+| Wallaby training and evaluation | U-ViT-M/4, DINOv2 and EVA-02 on NVIDIA L40, using the official weights and the named 1000/300 split. One iteration with four rollouts, 100 diffusion steps and eight sampled training times performed one AM update and two GRPO updates. |
+| Wallaby saved samples | Both mixed class + MMD recipes reproduced the online metrics during paired re-evaluation and offline scoring. Class probabilities, MMD², Gaussian feature KL and nearest-neighbour distances agreed within an absolute or relative tolerance of 1e-6. |
+| U-ViT weight migration | On two inputs, forward outputs and input gradients matched the authors’ model bit for bit with gradient checkpointing enabled and disabled. |
+
+An exploratory Wallaby GRPO run with four diffusion steps and two PPO epochs hit the log-ratio stability guard. The 100-step recipe completed both updates.
+
+The server runs cover the training and evaluation interfaces. A convergence comparison requires the full 500-iteration protocol. A hosted Kaggle session is still unverified.
+
+## Historical MNIST v0.2 validation
 
 Validation is engineering verification on synthetic CPU fixtures, not a new MNIST
 scientific result. Actual counts/durations and environment are recorded in
@@ -14,7 +34,7 @@ a macOS core-count fallback, and the preserved ImageNet64 plotting code). Ruff l
 format checking, compilation and offline wheel build also passed. The wheel was
 inspected for its packaged YAML registry and reference metadata.
 
-## Covered
+### Covered in v0.2
 
 * Strict schema/registry and fixed single experimental seed/target conditions.
 * Originally clean train permissions; official-test exclusion and stable split IDs.
@@ -52,7 +72,7 @@ CPU locks now belong to their output directories. Global physical CUDA locks are
 preserved. The ImageNet64 additions from concurrent team commits remain separate;
 only their test formatting was changed during integration.
 
-## Source/input inspection
+### Source/input inspection in v0.2
 
 Read-only audit inspected the real conditional checkpoint and original NPZ:
 `reports/source_audit.json`. It records model/data hashes, ten embeddings, parameter

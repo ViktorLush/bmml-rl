@@ -39,18 +39,18 @@ def _run(stage, argv):
     if stage == "metrics":
         if args.samples is None:
             parser.error("--samples is required to score saved images")
-        from .saved_metrics import score
+        from distributional_rl.metrics.saved import score
 
         print(json.dumps(score(cfg, args.samples), indent=2, allow_nan=False))
         return
 
     dataset = cfg["data"]["name"]
     if dataset == "mnist":
-        from mnist_ft.cli import run_stage
+        from distributional_rl.mnist_cli import run_stage
 
         run_stage(stage, cfg)
     elif dataset == "imagenet":
-        from imagenet_ft import runner
+        from distributional_rl.training import imagenet_runner as runner
 
         if stage == "train":
             runner.train(cfg)

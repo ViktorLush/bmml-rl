@@ -16,12 +16,15 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest==8.4.0", "ruff==0.11.13", "nbformat==5.10.4"]
 [project.scripts]
-mnist-ft = "mnist_ft.cli:main"
+mnist-ft = "distributional_rl.mnist_cli:main"
 bmml-train = "distributional_rl.cli:train"
 bmml-evaluate = "distributional_rl.cli:evaluate"
 bmml-metrics = "distributional_rl.cli:metrics"
+[tool.setuptools.package-dir]
+"" = "src"
+mnist_ft = "compat/mnist_ft"
 [tool.setuptools.packages.find]
-where = ["src"]
+where = ["src", "compat"]
 namespaces = false
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -30,4 +33,6 @@ line-length = 110
 [tool.setuptools.package-data]
 configs = ["*.yaml", "*/*.yaml"]
 mnist_ft = ["*.json"]
-imagenet_ft = ["*.json", "LICENSE.uvit"]
+"distributional_rl.data" = ["*.json"]
+"distributional_rl.models" = ["LICENSE.uvit"]
+"distributional_rl.runtime" = ["*.json"]

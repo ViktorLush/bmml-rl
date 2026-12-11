@@ -1,11 +1,13 @@
-from copy import deepcopy
 import json
+from copy import deepcopy
+
 import numpy as np
 import pytest
 import torch
-from diffusers import UNet2DModel, DDPMScheduler
-from mnist_ft.config import load_config
-from mnist_ft.auxiliary import prepare_experiment_suite
+from diffusers import DDPMScheduler, UNet2DModel
+
+from distributional_rl.config.mnist import load_config
+from distributional_rl.training.mnist_preparation import prepare_experiment_suite
 
 torch.set_num_threads(2)
 

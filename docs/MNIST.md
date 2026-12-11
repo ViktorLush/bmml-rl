@@ -14,7 +14,7 @@ conditional_pipeline/
   scheduler/scheduler_config.json
 ```
 
-`PRETRAINED_PATH` points to `conditional_pipeline`, not its parent or weight file.
+`backbone.pretrained_path` points to `conditional_pipeline`, not its parent or weight file.
 Ten real class embeddings are required; unconditional checkpoints are rejected
 without adding random embeddings. Supplied source metadata/checksums are checked
 when present. Pretraining exposure is saved as known train-only/train+test or
@@ -27,7 +27,7 @@ not used for auxiliary fitting, normalization, reward/kernel calibration or best
 checkpoint selection. Original clean versions of corrupted train sources are not
 silently used. Classifiers remain clean-only; their noise-domain shift is reported.
 
-`CLASSIFIER_ARTIFACTS`, if provided, must be a canonical `shared` folder containing
+`classifier.artifacts`, if provided, must be a canonical `shared` folder containing
 `classifier_manifest.json`, `reward_classifier.pt`, `evaluation_classifier.pt`.
 Their dataset/split hashes and training signatures must match. Unverifiable old
 classifiers trained on different sources are refused. Otherwise both classifiers

@@ -1,9 +1,10 @@
-import torch
 import pytest
-from mnist_ft.models import DigitNet, FeatureMap, ConditionalDiscriminator, noise_features
-from mnist_ft.rewards import classification_reward, ConditionalReward, RewardWeights
-from mnist_ft.metrics import fit_gaussian, gaussian_kl, gaussian_log_density, kernel_matrix
-from mnist_ft.utils import freeze, model_hash
+import torch
+
+from distributional_rl.metrics.mnist import fit_gaussian, gaussian_kl, gaussian_log_density, kernel_matrix
+from distributional_rl.models.mnist import ConditionalDiscriminator, DigitNet, FeatureMap, noise_features
+from distributional_rl.rewards.mnist import ConditionalReward, RewardWeights, classification_reward
+from distributional_rl.runtime.mnist import freeze, model_hash
 
 
 @pytest.fixture

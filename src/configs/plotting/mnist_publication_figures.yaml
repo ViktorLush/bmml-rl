@@ -1,2 +1,4 @@
 formats: [png, pdf, svg]
 dpi: 300
+# Pair methods when measured task accuracies differ by up to two percentage points.
+matched_task_accuracy_tolerance: 0.02

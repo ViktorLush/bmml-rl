@@ -1,19 +1,21 @@
 from pathlib import Path
 from zipfile import ZipFile
+
+import nbformat
 import numpy as np
 import pytest
 import torch
-import nbformat
-from mnist_ft.trainer import run
-from mnist_ft.evaluation import evaluate_experiments, common_metrics
-from mnist_ft.reporting import generate_report
-from mnist_ft.artifacts import export_artifacts, verify_archive
+
+from distributional_rl.evaluation.mnist import common_metrics, evaluate_experiments
+from distributional_rl.reporting.artifacts import export_artifacts, verify_archive
+from distributional_rl.reporting.mnist import generate_report
+from distributional_rl.training.mnist import run
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_scientific_figure_export_formats(config, tmp_path):
-    from mnist_ft.plotting import grid
+    from distributional_rl.reporting.plots import grid
 
     config.plotting["formats"] = ["png", "pdf", "svg"]
     path = tmp_path / "figure"
@@ -64,15 +66,15 @@ def test_evaluation_report_regeneration_and_both_archives(prepared, monkeypatch)
     def forbidden(*args, **kwargs):
         raise AssertionError("Regeneration invoked scientific computation")
 
-    import mnist_ft.trainer as trainer
+    import distributional_rl.training.mnist as trainer
 
     monkeypatch.setattr(trainer, "grpo_update", forbidden)
     monkeypatch.setattr(trainer, "am_update", forbidden)
-    from mnist_ft.diffusion import DDPMSampler
+    from distributional_rl.samplers.mnist import DDPMSampler
 
     monkeypatch.setattr(DDPMSampler, "sample", forbidden)
     from configs import compose_recipe
-    from distributional_rl.saved_metrics import score
+    from distributional_rl.metrics.saved import score
 
     recipe = compose_recipe("smoke_mnist_grpo_class", [f"run.output={root}"])
     rescored = score(recipe, root / "runs/grpo_class/evaluation/iteration_00002/samples")
@@ -91,7 +93,9 @@ def test_evaluation_report_regeneration_and_both_archives(prepared, monkeypatch)
 
 def test_kaggle_shell_cells_drive_the_installed_mnist_cli(monkeypatch):
     import subprocess
-    from mnist_ft import artifacts, cli
+
+    from distributional_rl import mnist_cli as cli
+    from distributional_rl.reporting import artifacts
 
     notebook = nbformat.read(ROOT / "notebooks/run_experiments.ipynb", as_version=4)
     nbformat.validate(notebook)
@@ -101,7 +105,8 @@ def test_kaggle_shell_cells_drive_the_installed_mnist_cli(monkeypatch):
         assert cell.source.startswith("%%bash\n")
         assert cell.execution_count is None and not cell.outputs
         subprocess.run(["bash", "-n"], input=cell.source.removeprefix("%%bash\n"), text=True, check=True)
-    assert "git clone https://github.com/ViktorLush/bmml-rl.git" in setup.source
+    assert "branch=${BMML_BRANCH:-refactor/composed-training-recipes}" in setup.source
+    assert 'git clone --branch "$branch" https://github.com/ViktorLush/bmml-rl.git' in setup.source
     assert "python -m pip install" in setup.source
 
     # Execute the shell's parameter expansion, then feed the real argv through the

@@ -1,13 +1,15 @@
 import json
 from pathlib import Path
+
 import numpy as np
 import pytest
-from mnist_ft.config import load_config
-from mnist_ft.data import load_data, make_splits
-from mnist_ft.corpus import audit_sources, source_indices, official_sources
-from mnist_ft.input_audit import inspect_inputs
-from mnist_ft.provenance import audit_pretraining
-from mnist_ft.utils import sha256, tree_hash
+
+from distributional_rl.config.mnist import load_config
+from distributional_rl.data.mnist import load_data, make_splits
+from distributional_rl.data.mnist_audit import inspect_inputs
+from distributional_rl.data.mnist_corpus import audit_sources, official_sources, source_indices
+from distributional_rl.runtime.mnist import sha256, tree_hash
+from distributional_rl.runtime.provenance import audit_pretraining
 
 
 def test_exact_symmetric_default_matrix_and_notebook():
@@ -49,7 +51,7 @@ def test_audit_unknown_provenance_never_promoted_by_yaml(config, tmp_path):
 
 
 def test_known_test_exposure_is_detected_even_without_metadata(config, monkeypatch):
-    import mnist_ft.provenance as module
+    import distributional_rl.runtime.provenance as module
 
     known = json.loads(Path(module.__file__).with_name("known_reference.json").read_text())
     monkeypatch.setattr(module, "model_hash", lambda m: known["model_sha256"])
@@ -63,9 +65,10 @@ def test_known_test_exposure_is_detected_even_without_metadata(config, monkeypat
 
 
 def test_artifact_bound_provenance_and_invalid_test_uids(config):
-    from mnist_ft.diffusion import load_reference
     import torch
-    from mnist_ft.utils import model_hash
+
+    from distributional_rl.runtime.mnist import model_hash
+    from distributional_rl.samplers.mnist import load_reference
 
     root = Path(config.model["pretrained_path"])
     model, _ = load_reference(root, torch.device("cpu"))
@@ -116,8 +119,9 @@ def test_source_identity_and_auxiliary_train_test_exclusion(config):
 
 
 def test_invalid_scheduler_is_rejected_before_sampling(config):
-    from mnist_ft.diffusion import load_reference
     import torch
+
+    from distributional_rl.samplers.mnist import load_reference
 
     path = Path(config.model["pretrained_path"]) / "scheduler/scheduler_config.json"
     value = json.loads(path.read_text())
@@ -129,8 +133,9 @@ def test_invalid_scheduler_is_rejected_before_sampling(config):
 
 def test_new_generator_cannot_reuse_old_shared_discriminator_or_calibration(prepared):
     import torch
-    from mnist_ft.auxiliary import verify_shared, prepare_experiment_suite
-    from mnist_ft.diffusion import load_reference
+
+    from distributional_rl.samplers.mnist import load_reference
+    from distributional_rl.training.mnist_preparation import prepare_experiment_suite, verify_shared
 
     c = prepared
     calibration = Path(c.output) / "shared/reward_calibration.json"

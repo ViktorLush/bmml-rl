@@ -7,8 +7,8 @@ import yaml
 from omegaconf import OmegaConf
 
 from configs import compose_recipe, dump_config, recipe_names
-from imagenet_ft.config import build_config as build_imagenet_config
-from mnist_ft.config import build_config as build_mnist_config
+from distributional_rl.config.imagenet import build_config as build_imagenet_config
+from distributional_rl.config.mnist import build_config as build_mnist_config
 
 
 def test_training_matrix_covers_task_only_distribution_only_and_regularization():

@@ -1,12 +1,14 @@
 import json
 from pathlib import Path
 from types import SimpleNamespace
+
 import pytest
 import torch
-from mnist_ft.runner import _device_queue, run_experiments
-from mnist_ft.trainer import run
-from mnist_ft.operations import require_disk
-from mnist_ft.utils import atomic_json
+
+from distributional_rl.runtime.mnist import atomic_json
+from distributional_rl.training.mnist import run
+from distributional_rl.training.mnist_operations import require_disk
+from distributional_rl.training.mnist_runner import _device_queue, run_experiments
 
 
 def test_worker_oom_retry_cap_and_continuation_after_failure(config):
@@ -46,7 +48,7 @@ def test_queue_launch_exception_does_not_drop_later_runs(config):
 
 
 def test_suite_returns_partial_status_to_allow_export(prepared, monkeypatch):
-    import mnist_ft.runner as module
+    import distributional_rl.training.mnist_runner as module
 
     monkeypatch.setattr(
         module, "_device_queue", lambda *args: [{"experiment": "grpo_class", "returncode": 1}]
@@ -83,7 +85,7 @@ def test_real_worker_process_roundtrip_on_synthetic_cpu(prepared):
 
 
 def test_live_disk_guard_preserves_existing_artifacts(config, monkeypatch, tmp_path):
-    import mnist_ft.operations as module
+    import distributional_rl.training.mnist_operations as module
 
     existing = tmp_path / "already-saved.txt"
     existing.write_text("retain")
@@ -94,9 +96,9 @@ def test_live_disk_guard_preserves_existing_artifacts(config, monkeypatch, tmp_p
 
 
 def test_partial_report_and_independent_exports(prepared, monkeypatch):
-    from mnist_ft.reporting import generate_report
-    from mnist_ft.artifacts import export_suite
-    import mnist_ft.artifacts as module
+    import distributional_rl.reporting.artifacts as module
+    from distributional_rl.reporting.artifacts import export_suite
+    from distributional_rl.reporting.mnist import generate_report
 
     prepared.experiments = ["grpo_class", "am_mmd"]
     run(prepared.for_experiment("grpo_class"), torch.device("cpu"))
@@ -120,7 +122,7 @@ def test_partial_report_and_independent_exports(prepared, monkeypatch):
 
 
 def test_profiler_falls_back_below_four_and_restores_state(monkeypatch):
-    from mnist_ft.profiling import profile_microbatch
+    from distributional_rl.training.mnist_profiling import profile_microbatch
 
     model = torch.nn.Linear(2, 1)
     before = {k: v.clone() for k, v in model.state_dict().items()}
@@ -150,7 +152,7 @@ def test_profiler_falls_back_below_four_and_restores_state(monkeypatch):
 
 
 def test_parent_cuda_mask_mapping(monkeypatch):
-    from mnist_ft.utils import physical_device_token
+    from distributional_rl.runtime.mnist import physical_device_token
 
     monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "GPU-AAA,GPU-BBB")
     assert physical_device_token(0) == "GPU-AAA"

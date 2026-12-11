@@ -9,9 +9,13 @@ SETUP = """%%bash
 set -euo pipefail
 
 repo=/kaggle/working/bmml-rl
-if [[ ! -d "$repo/.git" ]]; then
-    git clone https://github.com/ViktorLush/bmml-rl.git "$repo"
+branch=${BMML_BRANCH:-refactor/composed-training-recipes}
+if [[ -d "$repo/.git" ]]; then
+    git -C "$repo" switch "$branch"
+else
+    git clone --branch "$branch" https://github.com/ViktorLush/bmml-rl.git "$repo"
 fi
+git -C "$repo" rev-parse HEAD
 python -m pip install --no-cache-dir -q -e "$repo"
 """
 

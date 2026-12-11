@@ -12,32 +12,41 @@ import torch
 from torch import nn
 
 from configs import compose_recipe
-from imagenet_ft import config, frozen_networks, trainer, uvit
-from imagenet_ft.config import ALLOWED_RUNS, validate_config
-from imagenet_ft.data import load_inputs, read_split
-from imagenet_ft.diffusion import (
+from distributional_rl.config import imagenet as config
+from distributional_rl.config.imagenet import ALLOWED_RUNS, validate_config
+from distributional_rl.data.wallaby import load_inputs, read_split
+from distributional_rl.evaluation.imagenet import evaluate
+from distributional_rl.methods.imagenet import am_update, grpo_update, lean_adjoints
+from distributional_rl.methods.sft import sft_update
+from distributional_rl.metrics.imagenet import fit_gaussian, gaussian_kl, gaussian_log_density, kernel_matrix
+from distributional_rl.models import imagenet as frozen_networks
+from distributional_rl.models import uvit
+from distributional_rl.rewards.imagenet import (
+    FrozenDiscriminator,
+    build_objective,
+    build_reward,
+    frozen_report,
+    load_discriminator,
+    validate_discriminator,
+)
+from distributional_rl.runtime.imagenet import (
+    check_manifest,
+    file_hash,
+    freeze,
+    isolated_rng,
+    model_hash,
+    seed_all,
+)
+from distributional_rl.samplers.ddpm import batch_means
+from distributional_rl.samplers.imagenet import (
     DDPMSampler,
     condition_labels,
     epsilon_prediction,
     normal_log_prob,
     transition_kl,
 )
-from imagenet_ft.evaluation import evaluate
-from imagenet_ft.optimizers import am_update, batch_means, grpo_update, lean_adjoints, sft_update
-from imagenet_ft.rewards import (
-    FrozenDiscriminator,
-    build_objective,
-    build_reward,
-    fit_gaussian,
-    frozen_report,
-    gaussian_kl,
-    gaussian_log_density,
-    kernel_matrix,
-    load_discriminator,
-    validate_discriminator,
-)
-from imagenet_ft.trainer import run_method
-from imagenet_ft.utils import check_manifest, file_hash, freeze, isolated_rng, model_hash, seed_all
+from distributional_rl.training import imagenet as trainer
+from distributional_rl.training.imagenet import run_method
 
 
 def fixture_config(**changes):
@@ -737,7 +746,7 @@ def test_weighted_class_mmd_uses_separately_calibrated_terms(setup):
 )
 @pytest.mark.parametrize("method", ["grpo", "am"])
 def test_wallaby_public_training_and_evaluation(tmp_path, monkeypatch, method):
-    from imagenet_ft import runner
+    from distributional_rl.training import imagenet_runner as runner
 
     class Encoder(nn.Module):
         feature_dim = 4
@@ -787,7 +796,7 @@ def test_wallaby_public_training_and_evaluation(tmp_path, monkeypatch, method):
     report = summary["runs"][0]
     assert summary["complete"] and report["optimizer_updates"] == 1
     repeated = runner.evaluate(recipe)
-    from distributional_rl.saved_metrics import score
+    from distributional_rl.metrics.saved import score
 
     folder = Path(recipe["run"]["output"]) / report["method"] / f"{report['method']}_seed0"
     rescored = score(recipe, folder / "eval_00001_samples.pt")

@@ -39,7 +39,7 @@ work size and restores model/RNG state; the mathematical effective batch is unch
 ## Known source model exposure
 
 The locally supplied conditional checkpoint matches the model hash recorded in
-`src/mnist_ft/known_reference.json`, associated with `f919bbf` and dataset SHA256
+`src/distributional_rl/runtime/known_reference.json`, associated with `f919bbf` and dataset SHA256
 `6e78e2eb...8b96`. That pretraining script explicitly consumes all 70,000 observed
 sources. The canonical preparation recognizes these exact weights and reports
 **train+test pretraining exposure**, even if external metadata is absent. It never
