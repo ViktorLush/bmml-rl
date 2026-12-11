@@ -8,7 +8,9 @@ from .config import Config, load_config, validate
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("stage", choices=["prepare", "train", "evaluate", "report", "export", "worker"])
+    parser.add_argument(
+        "stage", choices=["audit", "prepare", "train", "evaluate", "report", "export", "worker"]
+    )
     parser.add_argument("--config", action="append", default=[])
     parser.add_argument("--set", dest="overrides", action="append", default=[])
     parser.add_argument("--experiment")
@@ -28,7 +30,17 @@ def main(argv=None):
         from .utils import setup_device
         from .trainer import run
 
-        run(c, setup_device(c))
+        import torch
+        import signal
+
+        def terminate(signum, frame):
+            raise KeyboardInterrupt("Worker terminated; resume from last committed checkpoint")
+
+        signal.signal(signal.SIGTERM, terminate)
+        try:
+            run(c, setup_device(c))
+        except torch.cuda.OutOfMemoryError:
+            raise SystemExit(75)
         return
     c = load_config(args.config, args.overrides)
     if args.resume:
@@ -37,7 +49,12 @@ def main(argv=None):
         c = c.for_experiment(args.experiment)
     if not args.all:
         c.experiments = [c.experiment]
-    if args.stage == "prepare":
+    if args.stage == "audit":
+        from .input_audit import inspect_inputs
+
+        report = inspect_inputs(c, Path(c.output) / "input_audit.json")
+        print(json.dumps(report, indent=2))
+    elif args.stage == "prepare":
         from .auxiliary import prepare_experiment_suite
 
         prepare_experiment_suite(c)

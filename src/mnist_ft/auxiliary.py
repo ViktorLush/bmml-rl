@@ -14,6 +14,9 @@ from .config import Config, validate
 from .data import load_data, make_splits, persist_splits, validate_dataset, images, labels
 from .diffusion import load_reference, DDPMSampler, balanced_labels, sampler_manifest
 from .models import DigitNet, FeatureMap, ConditionalDiscriminator, noise_features
+from .input_audit import audit_loaded
+from .corpus import source_indices
+from .operations import storage_plan
 from .profiling import profile_microbatch
 from .rewards import ConditionalReward, RewardWeights
 from .utils import (
@@ -38,6 +41,7 @@ from .utils import (
     save_history,
     rng_state,
     restore_rng,
+    physical_device_token,
 )
 
 
@@ -290,6 +294,7 @@ def train_frozen_discriminator(
             "classifier": sha256(folder / "reward_classifier.pt"),
             "normalization": sha256(folder / "feature_normalization.pt"),
             "fake": sha256(folder / "discriminator_fake_pool.pt"),
+            "source_model": json.loads((folder / "pretrained_manifest.json").read_text())["source_model"],
         }
     )
     if path.exists():
@@ -380,7 +385,7 @@ def sampling_profile(c, base, sampler):
         return c.hardware["cpu_microbatch"], {"device": "cpu", "verified_cuda": False}
     records = []
     with isolated_rng(662):
-        size = 4
+        size = min(4, c.hardware["max_microbatch"])
         while size <= c.hardware["max_microbatch"]:
             try:
                 torch.cuda.reset_peak_memory_stats(device)
@@ -394,6 +399,9 @@ def sampling_profile(c, base, sampler):
                     peak
                     > c.hardware["memory_fraction"] * torch.cuda.get_device_properties(device).total_memory
                 ):
+                    if not records and size > 1:
+                        size = max(1, size // 2)
+                        continue
                     break
                 records.append(
                     {
@@ -405,6 +413,9 @@ def sampling_profile(c, base, sampler):
                 )
                 size *= 2
             except torch.cuda.OutOfMemoryError:
+                if not records and size > 1:
+                    size = max(1, size // 2)
+                    continue
                 break
             finally:
                 torch.cuda.empty_cache()
@@ -429,6 +440,13 @@ def verify_shared(c):
         raise ValueError("Input dataset changed")
     if c.model["pretrained_path"] and tree_hash(c.model["pretrained_path"]) != manifest["source_tree_sha256"]:
         raise ValueError("Input pretrained model changed")
+    lineage = json.loads((root / "source_lineage.json").read_text())
+    calibration = json.loads((root / "reward_calibration.json").read_text())
+    if (
+        lineage["source_model_sha256"] != manifest["source_model_sha256"]
+        or calibration["source_model_sha256"] != manifest["source_model_sha256"]
+    ):
+        raise ValueError("Shared discriminator/calibration generator lineage mismatch")
     return manifest
 
 
@@ -494,7 +512,10 @@ def load_shared(c, device):
         json.loads((root / "reward_calibration.json").read_text())["scales"],
         load_checkpoint(root / "base_statistics.pt", device),
         manifest,
-        int(json.loads((root / "sampling_profile.json").read_text())["microbatch"]),
+        min(
+            int(json.loads((root / "sampling_profile.json").read_text())["microbatch"]),
+            c.hardware["max_microbatch"],
+        ),
     )
 
 
@@ -510,7 +531,10 @@ def prepare_experiment_suite(c: Config):
     import tempfile
 
     gpu_lock = (
-        file_lock(Path(tempfile.gettempdir()) / f"bmml-rl-gpu-{c.hardware['devices'][0]}.lock")
+        file_lock(
+            Path(tempfile.gettempdir())
+            / f"bmml-rl-gpu-{physical_device_token(c.hardware['devices'][0])}.lock"
+        )
         if device.type == "cuda"
         else nullcontext()
     )
@@ -538,6 +562,18 @@ def _prepare(c, device):
     parts = make_splits(data, c.split_seed, c.data["validation_fraction"])
     persist_splits(c, data, parts)
     base, schedule = load_reference(c.model["pretrained_path"], device)
+    input_audit = audit_loaded(c, data, base, schedule)
+    atomic_json(input_audit, root / "input_audit.json")
+    source_index, source_uid = source_indices(data)
+    np.savez_compressed(
+        root / "input_source_indices.npz",
+        source_index=source_index,
+        source_uid=source_uid,
+        source_is_test=data["source_is_test"],
+        is_corrupted=data["is_corrupted"],
+    )
+    print(input_audit["pretraining"]["notice"], flush=True)
+    storage_plan(c, base)
     sampler = DDPMSampler(schedule, c.sampler["steps"], device, c.sampler["clip_x0"])
     inputs = {
         "dataset": sha256(c.data["path"]),
@@ -551,36 +587,21 @@ def _prepare(c, device):
         shutil.copytree(c.model["pretrained_path"], reference)
     if tree_hash(reference) != inputs["source_tree"]:
         raise ValueError("Copied reference model changed")
-    pretrained_meta = {
-        **inputs,
-        "pretraining_exposure": c.model["pretraining_exposure"],
-        "official_test_independent_of_rl": True,
-        "pretraining_independence": "unknown"
-        if c.model["pretraining_exposure"] == "unknown"
-        else c.model["pretraining_exposure"] == "train_only",
-    }
-    known = json.loads(Path(__file__).with_name("known_reference.json").read_text())
-    if inputs["source_model"] == known["model_sha256"]:
-        if inputs["dataset"] != known["dataset_sha256"]:
-            raise ValueError("Known source checkpoint expects its original corruption-mask dataset")
-        pretrained_meta["pretraining_exposure"] = "train_test"
-        pretrained_meta["pretraining_independence"] = False
-        pretrained_meta["known_source_provenance"] = known
-    for filename in ("dataset_metadata.json", "provenance.json"):
-        p = Path(c.model["pretrained_path"]).parent / filename
-        if p.exists():
-            metadata = json.loads(p.read_text())
-            pretrained_meta[filename] = metadata
-            claimed_hash = metadata.get(
-                "dataset_sha256", metadata.get("sha256") if filename == "dataset_metadata.json" else None
-            )
-            if claimed_hash and claimed_hash != inputs["dataset"]:
-                raise ValueError("Pretraining provenance and supplied NPZ checksum disagree")
-            split = metadata.get("dataset_split")
-            if c.model["pretraining_exposure"] == "unknown" and split in ("train+test", "train_test"):
-                pretrained_meta["pretraining_exposure"] = "train_test"
-                pretrained_meta["pretraining_independence"] = False
+    pretrained_meta = {**inputs, **input_audit["pretraining"]}
     atomic_json(pretrained_meta, root / "pretrained_manifest.json")
+    atomic_json(
+        {
+            "source_model_sha256": inputs["source_model"],
+            "train_source_uids": source_uid[parts["train"]].tolist(),
+            "validation_source_uids": source_uid[parts["validation"]].tolist(),
+            "target_train_source_uids": source_uid[parts["target_train"]].tolist(),
+            "test_source_uids": source_uid[parts["test"]].tolist(),
+            "normalization_and_real_rewards": "allowed clean training sources only",
+            "fake_and_calibration_generator": inputs["source_model"],
+            "test_used_for_fitting": False,
+        },
+        root / "source_lineage.json",
+    )
     atomic_json(sampler_manifest(sampler, inputs["source_model"], schedule), root / "sampler_manifest.json")
     atomic_json(environment(), root / "environment.json")
     import yaml
@@ -639,12 +660,21 @@ def _prepare(c, device):
         condition = balanced_labels(n, device=device)
         if path.exists():
             value = load_checkpoint(path, device)
-            if value["seed"] != seed or not torch.equal(value["labels"], condition):
+            if (
+                value["seed"] != seed
+                or not torch.equal(value["labels"], condition)
+                or value.get("source_model_sha256") != inputs["source_model"]
+            ):
                 raise ValueError("Pretrained sample cache changed")
             return value
         with isolated_rng(seed):
             sample = sampler.sample(base, base, n, microbatch, labels=condition)
-        value = {"images": sample.cpu(), "labels": condition.cpu(), "seed": seed}
+        value = {
+            "images": sample.cpu(),
+            "labels": condition.cpu(),
+            "seed": seed,
+            "source_model_sha256": inputs["source_model"],
+        }
         atomic_save(value, path)
         return {k: v.to(device) if isinstance(v, torch.Tensor) else v for k, v in value.items()}
 
@@ -700,6 +730,8 @@ def _prepare(c, device):
             "sample_count": len(calibration["images"]),
             "floor": c.rewards["calibration_floor"],
             "fixed_before_rl": True,
+            "source_model_sha256": inputs["source_model"],
+            "source_lineage_sha256": sha256(root / "source_lineage.json"),
             "test_used": False,
         },
         root / "reward_calibration.json",
@@ -773,7 +805,7 @@ def _prepare(c, device):
     }
     atomic_json(
         {
-            "protocol": "conditional_AM_source_v2",
+            "protocol": "conditional_AM_source_v3_audited",
             "implementation_sha256": science_hash(),
             "scientific_config": scientific_config(c),
             "dataset_sha256": inputs["dataset"],

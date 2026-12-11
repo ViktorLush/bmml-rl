@@ -24,4 +24,4 @@ testpaths = ["tests"]
 [tool.ruff]
 line-length = 110
 [tool.setuptools.package-data]
-mnist_ft = ["defaults.yaml", "experiment_configs/*.yaml", "known_reference.json"]
+mnist_ft = ["defaults.yaml", "experiment_configs/*.yaml", "known_reference.json", "mnist_sources.json"]

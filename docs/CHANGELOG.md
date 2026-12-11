@@ -1,5 +1,15 @@
 # Unified pipeline change log
 
+## Automatic supplied-input Kaggle suite
+
+* Expanded defaults to ten symmetric GRPO/AM runs, including both combined AM lambdas and GRPO-MMD.
+* Added a read-only conditioning/scheduler/source identity/hash audit and evidence-based provenance verdicts; YAML declarations cannot certify train-only exposure.
+* Preserved the two supplied inputs unchanged; no data preparation or DDPM pretraining stage in the main notebook.
+* Bound D, generated caches and calibration to source-model lineage.
+* Added independent configuration copies, mapped CUDA device locks, bounded OOM retries, previous-state recovery and per-worker failure continuation.
+* Added disk planning/live guards, partial run reporting and independent compact/full ZIP export.
+* Scientific architectures, seeds, rewards, calibration, sampler, learning rates and update/evaluation budgets remain unchanged.
+
 ## Removed from active execution
 
 * Duplicate notebook/Colab implementations and old four-stage entry notebooks.

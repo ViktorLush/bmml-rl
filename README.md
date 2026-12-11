@@ -12,21 +12,18 @@ Historical notebook outputs remain separately marked in [reports/historical](rep
 
 ## Main experimental matrix
 
-| ID | Optimizer | Calibrated objective |
+| Reward | GRPO ID | AM ID |
 |---|---|---|
-| pretrained | none | common sampler, no updates |
-| grpo_class | GRPO | classifier |
-| grpo_disc | GRPO | frozen conditional D |
-| grpo_class_disc_003 | GRPO | classifier + .03 D |
-| grpo_class_disc_010 | GRPO | classifier + .1 D |
-| am_class | lean AM | classifier |
-| am_disc | lean AM | frozen conditional D |
-| am_mmd | lean AM | conditional MMD |
+| Classifier | grpo_class | am_class |
+| Frozen conditional D | grpo_disc | am_disc |
+| Classifier + .03 D | grpo_class_disc_003 | am_class_disc_003 |
+| Classifier + .1 D | grpo_class_disc_010 | am_class_disc_010 |
+| Conditional MMD | grpo_mmd | am_mmd |
 
-Optional explicit configurations support `sft`, `grpo_mmd`, `grpo_gkl`, `am_gkl`,
-`grpo_class_mmd`, `am_class_mmd`, `am_class_disc`, and classifier+Gaussian KL for
-both optimizers. They are **not** included automatically. All IDs are YAML entries
-under [configs/experiments](configs/experiments); no separate training loops exist.
+All ten run by default, plus the shared pretrained baseline. Optional explicit
+configurations support SFT, Gaussian feature KL, classifier+MMD/Gaussian KL and
+`am_class_disc` (the historical .1D ID). They are not enabled automatically.
+All IDs are YAML entries under [configs/experiments](configs/experiments).
 Resolved GRPO-C+D and AM-MMD examples, with placeholder Kaggle paths:
 [reports/configuration_examples.json](reports/configuration_examples.json).
 
@@ -41,6 +38,9 @@ Full protocol, equations, comparability and compute definitions:
 [docs/EXPERIMENT_PROTOCOL.md](docs/EXPERIMENT_PROTOCOL.md).
 
 ## Kaggle: Run All
+
+Full instructions, provenance policy, monitoring, partial exports and cross-session
+resume: [docs/KAGGLE_RUNBOOK.md](docs/KAGGLE_RUNBOOK.md).
 
 1. Select **GPU T4 × 2**. Enable Internet for the initial clone/dependency installation.
 2. Attach the prepared MNIST NPZ and **conditional** Diffusers checkpoint as Kaggle Inputs.
@@ -67,10 +67,18 @@ conditional_pipeline/
 ```
 
 `PRETRAINED_PATH` points to `conditional_pipeline`, not its parent or weight file.
-Ten real class embeddings are required; unconditional checkpoints are rejected
-without adding random embeddings. Supplied source metadata/checksums are checked
-when present. Pretraining exposure is saved as known train-only/train+test or
-unknown; union-trained sources retain the official-test pretraining limitation.
+Ten real class embeddings are required; unconditional checkpoints are rejected.
+A fixed-input forward probe checks that conditioning changes predictions. Masks,
+shapes, scheduler and source identities are checked; original mask/observations are
+preserved. Production source pixels/labels must match pinned official MNIST payloads.
+
+**The known supplied historical DDPM used train+test and has data leakage.** The
+suite labels this before fitting and in reports. Unknown provenance stays unverified;
+a YAML declaration is not proof. Default `model.provenance_policy: report` runs the
+requested comparisons with that explicit limitation. `require_train_only` refuses
+unverified/test-exposed sources before auxiliary fitting. Existing weights cannot
+be made leakage-free by changing evaluation code. No dataset/DDPM training stage
+is added to the notebook.
 
 Auxiliary fitting uses **only** `~is_corrupted & ~source_is_test`, with an internal
 stratified validation split. Both DigitNets train on the same allowed clean train
@@ -107,16 +115,18 @@ data:
   path: /kaggle/input/my-mnist/mnist.npz
 model:
   pretrained_path: /kaggle/input/my-conditional-model/pipeline
-  pretraining_exposure: unknown   # train_test if known; never assume independence
+  provenance_policy: report      # require_train_only to refuse unverified/test-exposed sources
 output: /kaggle/working/results
 ```
 
 ```bash
+# Audit the two inputs without training:
+uv run mnist-ft audit --config inputs.yaml --all
 # Prepare once and evaluate the pretrained model:
 uv run mnist-ft prepare --config configs/common.yaml --config configs/kaggle.yaml --config inputs.yaml --all
 # One selected experiment:
 uv run mnist-ft train --config inputs.yaml --config configs/experiments/am_mmd.yaml --resume
-# The seven default experiments on two CUDA workers:
+# The ten symmetric default experiments on two CUDA workers:
 uv run mnist-ft train --config inputs.yaml --all --resume
 # Evaluation-only, without training or rebuilding shared artifacts:
 uv run mnist-ft evaluate --config inputs.yaml --all
@@ -143,7 +153,11 @@ artifacts are prepared under one lock and then checksum-verified, read-only inpu
 current per-class statistics buffers, counters and histories. A partial iteration
 is replayed. Logs beyond the committed state are reconciled; stale later evaluation
 artifacts are retained under recovery before replay. Completed signed runs are
-skipped. A different reward, lambda, source, classifier or scientific configuration
+skipped. Atomic latest and previous resume states allow rollback after a damaged
+latest checkpoint. Failed workers leave partial results and do not stop the remaining
+queue jobs; the notebook proceeds to report/export with explicit run status. OOM
+retries reduce physical microbatches only. Space is checked before writes and ZIPs.
+A different reward, lambda, source, classifier or scientific configuration
 requires a fresh output directory. Moving the whole results folder is supported;
 input locations do not enter scientific hashes.
 
@@ -194,7 +208,9 @@ calibration/path-KL limitations and the single-seed scope without automatic winn
 Full export: `mnist_distributional_rl_complete.zip`, including resume states.
 Compact: `mnist_distributional_rl_scientific.zip`, without optimizer/checkpoint and
 recovery files, retaining final models, metrics, samples, logs and figures. Both
-include a SHA256 index; `mnist_ft.artifacts.verify_archive(path)` checks it. Raw NPZ
+include a SHA256 index; `mnist_ft.artifacts.verify_archive(path)` checks it. The
+notebook attempts compact then full independently, keeping successful archives and
+all original results if one export fails. Raw NPZ
 is not bundled. Generated results and weights are ignored by Git.
 
 For plot regeneration after moving an archive without original Kaggle Inputs,

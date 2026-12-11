@@ -58,12 +58,28 @@ fixed, not selected by test accuracy. The noise proxy threshold is fitted from
 internal clean validation and noisy training **observations**, not test originals.
 All real source IDs and per-class counts are saved.
 
-Pretraining is a separate exposure question. Source metadata/checksums are checked
-when supplied. `model.pretraining_exposure` is `unknown`, `train_only` or
-`train_test`; train+test metadata is explicitly reported when available. With a
-union-trained source, official test is independent of auxiliary fitting and RL,
-**not** independent of DDPM pretraining. Missing provenance is reported as unknown,
-never upgraded to a claim of full independence.
+Before fitting, a read-only audit checks official source identities against pinned
+IDX pixel/label digests. Correct counts and `source_is_test` flags alone do not
+certify the sources. Explicit split-local indices support reordered archives;
+otherwise canonical within-partition order must match the pinned official data.
+Original observations and corruption masks are not rewritten.
+
+Pretraining is a separate exposure question. The known f919bbf model hash proves
+that the supplied historical source belongs to the train+test study. Its report
+states **DATA LEAKAGE**: test is excluded from auxiliary fitting and RL, but not
+from the source DDPM's training. Unknown/unbound provenance stays unverified;
+`model.pretraining_exposure` is a declaration, not proof. Only artifact-bound model,
+scheduler, official train payload and source-index evidence can yield
+`verified_train_only`. The default reporting policy allows the requested automatic
+suite with the actual limitation displayed. `require_train_only` refuses either
+contaminated or unverified inputs before auxiliary training. See KAGGLE_RUNBOOK.md
+for the evidence fields and policy choice. The suite does not pretrain DDPM or
+prepare new MNIST data to conceal a source checkpoint's exposure.
+
+Every shared artifact is hash-bound to the same source/data/configuration. Frozen D
+signatures include the source model, classifier, normalization and negative pool.
+Generated calibration/statistics caches also carry the source model hash; calibration
+records source lineage. Changing the generator cannot reuse the old D/calibration.
 
 ## Objectives and calibration
 
@@ -158,3 +174,32 @@ Final models are always the fixed final iteration. All evaluated checkpoints are
 reported. Optional matched-task pairs are descriptive generated-accuracy comparisons,
 not model selection by official-test discrepancies. No winner, population-distance
 claim or between-seed significance interval is generated automatically.
+
+## Symmetric default matrix and operational recovery
+
+The default suite has ten runs: GRPO and AM each use classifier, frozen D,
+classifier+.03D, classifier+.1D, and conditional MMD. The two combined AM IDs are
+`am_class_disc_003` and `am_class_disc_010`; `grpo_mmd` is now mandatory. Pretrained
+baseline is evaluated once. SFT, Gaussian feature KL, classifier+MMD/Gaussian KL
+and the older `am_class_disc` .1D ID remain opt-in. The scientific settings above
+are unchanged; the matrix expansion adds the previously missing symmetric comparisons.
+
+Independent masked worker processes have separate configuration dictionaries,
+locks and output directories. OOM retries only reduce physical microbatches;
+they do not change samples, timesteps, iterations, calibration or update counts.
+Profiling can fall back to physical batches below four and restores weights/RNG.
+Runtime/GPU bitwise identity has not been demonstrated by synthetic CPU tests.
+
+Atomic latest and previous full resume states contain policy/optimizer/RNG/buffers,
+counters and histories. Recovery replays from a committed iteration; no half update
+is saved under the previous iteration number. Unreadable latest files are preserved
+and restored from previous state. Failed jobs do not stop the remaining queue jobs
+by default. Reports distinguish complete, failed and absent runs and omit incomplete
+final values; valid checkpoint curves and partial artifacts are retained.
+
+Measured worker-process time and failed-attempt time are available separately from
+successful training counters. Lost in-process forwards from a failed attempt are
+not reconstructed as measured network counts. Full and compact export are attempted
+independently, compact first. Live disk guards reserve 1 GiB and never prune scientific
+checkpoints automatically. No claim is made that ten jobs necessarily fit a Kaggle
+session/quota; measured ETA and persisted partial state support continuation.

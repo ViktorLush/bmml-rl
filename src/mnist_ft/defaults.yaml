@@ -3,7 +3,7 @@ split_seed: 2026
 output: results
 smoke: false
 experiment: grpo_class
-experiments: [grpo_class, grpo_disc, grpo_class_disc_003, grpo_class_disc_010, am_class, am_disc, am_mmd]
+experiments: [grpo_class, grpo_disc, grpo_class_disc_003, grpo_class_disc_010, grpo_mmd, am_class, am_disc, am_class_disc_003, am_class_disc_010, am_mmd]
 data:
   path: null
   validation_fraction: 0.2
@@ -15,6 +15,7 @@ model:
   num_classes: 10
   target_classes: [5, 6, 7, 8, 9]
   pretraining_exposure: unknown
+  provenance_policy: report
 classifier:
   feature_dim: 32
   epochs: 12
@@ -98,6 +99,9 @@ runner:
   resume: true
   evaluate_checkpoints: false
   poll_seconds: 0.25
+  continue_on_error: true
+  oom_retries: 2
+  min_free_gb: 1.0
 plotting:
   formats: [png, pdf, svg]
   dpi: 300

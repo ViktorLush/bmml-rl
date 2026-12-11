@@ -5,6 +5,7 @@ import json
 import numpy as np
 import torch
 from .utils import atomic_json, sha256, signature
+from .corpus import source_indices
 
 REQUIRED = ("clean", "observed", "labels", "is_corrupted", "source_is_test", "metadata_json")
 
@@ -14,7 +15,7 @@ def load_data(path):
         missing = set(REQUIRED) - set(archive.files)
         if missing:
             raise ValueError(f"Missing NPZ fields: {sorted(missing)}; official test origins are mandatory")
-        data = {k: archive[k].copy() for k in REQUIRED}
+        data = {k: archive[k].copy() for k in archive.files}
     n = len(data["clean"])
     if data["clean"].shape != (n, 28, 28) or data["observed"].shape != (n, 28, 28):
         raise ValueError("Expected paired N×28×28 MNIST images")
@@ -22,7 +23,10 @@ def load_data(path):
         raise ValueError("Images must be uint8, representing [0,255]")
     if any(data[k].shape != (n,) for k in ("labels", "is_corrupted", "source_is_test")):
         raise ValueError("Source, corruption and label arrays must have length N")
-    if not np.isin(data["labels"], np.arange(10)).all():
+    if (
+        not np.issubdtype(data["labels"].dtype, np.integer)
+        or not np.isin(data["labels"], np.arange(10)).all()
+    ):
         raise ValueError("Invalid MNIST labels")
     for key in ("is_corrupted", "source_is_test"):
         if not np.isin(data[key], [0, 1]).all():
@@ -68,6 +72,9 @@ def make_splits(data, split_seed=2026, validation_fraction=0.2):
     for key in ("train", "validation", "target_train", "target_validation"):
         if not allowed[parts[key]].all():
             raise AssertionError("Disallowed clean originals entered reward preparation")
+    for left, right in (("train", "validation"), ("train", "test"), ("validation", "test")):
+        if np.intersect1d(parts[left], parts[right]).size:
+            raise ValueError("Train/validation/test sources overlap")
     return parts
 
 
@@ -104,7 +111,8 @@ def persist_splits(c, data, parts):
             if any(not np.array_equal(old[k], v) for k, v in parts.items()):
                 raise ValueError("Shared split indices changed")
     else:
-        np.savez_compressed(path, **parts)
+        _, uids = source_indices(data)
+        np.savez_compressed(path, **parts, **{f"{key}_source_uid": uids[ids] for key, ids in parts.items()})
     atomic_json(
         {
             "dataset_sha256": sha256(c.data["path"]),
@@ -115,6 +123,7 @@ def persist_splits(c, data, parts):
             "permission": "originally clean AND official training sources only",
             "classifier_sources": "shared training sources, different initialization weights",
             "official_test_used_for_training": False,
+            "source_uids_by_role": {k: source_indices(data)[1][ids].tolist() for k, ids in parts.items()},
         },
         root / "dataset_manifest.json",
     )

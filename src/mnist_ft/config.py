@@ -36,7 +36,7 @@ class Config:
 
     def for_experiment(self, name: str) -> "Config":
         experiment_spec(name)
-        return replace(self, experiment=name)
+        return replace(deepcopy(self), experiment=name)
 
 
 def merge(base: dict, update: dict, prefix: str = "") -> dict:
@@ -96,6 +96,16 @@ def load_config(paths=(), overrides=()) -> Config:
 
 
 def validate(c: Config) -> None:
+    if c.model["provenance_policy"] not in ("report", "require_train_only"):
+        raise ValueError("model.provenance_policy must be report or require_train_only")
+    if (
+        not isinstance(c.runner["oom_retries"], int)
+        or c.runner["oom_retries"] < 0
+        or c.runner["min_free_gb"] < 0
+    ):
+        raise ValueError("Operational retry/reserve settings must be nonnegative")
+    if not 0 < c.hardware["memory_fraction"] <= 1:
+        raise ValueError("hardware.memory_fraction must be in (0,1]")
     if c.model["pretraining_exposure"] not in ("unknown", "train_only", "train_test"):
         raise ValueError("Declare model.pretraining_exposure as unknown, train_only or train_test")
     if c.seed != 0:

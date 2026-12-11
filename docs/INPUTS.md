@@ -16,10 +16,19 @@ An actual `nn.Embedding(10,...)` and compatible epsilon/fixed_small schedule are
 required. The canonical linspace grid/frozen terminal decoder is defined in the
 package, irrespective of the source scheduler's historical inference grid.
 
-Source metadata, if provided beside `pipeline`, is copied into pretrained_manifest
-and checked for a claimed dataset hash. Known source hash matching detects the
-conditional weights introduced in `f919bbf` and records train+test exposure. Unknown
-sources remain explicitly unknown unless metadata or configuration declares exposure.
+Source identity auditing compares clean official train/test payloads with pinned
+MNIST IDX digests. `source_index`, if present, must provide unique split-local
+indices; otherwise canonical within-partition order is verified. Full row indices,
+official UIDs, original masks and per-class counts are saved. The supplied NPZ is
+never rewritten or re-corrupted.
+
+Source metadata is checked for model/dataset/component hashes when available.
+Known source hash matching detects the train+test conditional weights introduced
+in f919bbf. Unknown records or a YAML train-only claim do not establish independence.
+`model.provenance_policy: report` runs with a visible DATA LEAKAGE/UNVERIFIED banner;
+`require_train_only` stops before fitting. Only complete, artifact-bound train-only
+source-index evidence earns `verified_train_only`. See KAGGLE_RUNBOOK.md for the
+schema. Input audit is available without training through `mnist-ft audit`.
 
 The earlier Google Drive/source-layout fallbacks are archived, not active. Classifier
 imports require canonical source/split manifests. A full exported results directory

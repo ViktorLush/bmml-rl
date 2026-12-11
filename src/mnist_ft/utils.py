@@ -85,9 +85,18 @@ def restore_rng(state):
 
 
 def environment():
+    import subprocess
+
+    try:
+        commit = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=Path(__file__).parent, stderr=subprocess.DEVNULL, text=True
+        ).strip()
+    except (OSError, subprocess.SubprocessError):
+        commit = None
     packages = ["torch", "torchvision", "diffusers", "numpy", "scipy", "scikit-learn", "pandas", "matplotlib"]
     return {
         "python": sys.version,
+        "git_commit": commit,
         "platform": platform.platform(),
         "packages": {p: importlib.metadata.version(p) for p in packages},
         "source_sha256": signature({p.name: sha256(p) for p in sorted(Path(__file__).parent.glob("*.py"))}),
@@ -177,7 +186,13 @@ def setup_device(c, logical_device=0):
         return torch.device("cpu")
     if not torch.cuda.is_available():
         raise RuntimeError("CUDA required. Select Kaggle T4 × 2; CPU is for synthetic smoke tests only")
-    return torch.device(f"cuda:{logical_device}")
+    selected = 0 if "BMML_PHYSICAL_GPU" in os.environ else c.hardware["devices"][logical_device]
+    return torch.device(f"cuda:{selected}")
+
+
+def physical_device_token(logical_device):
+    visible = os.environ.get("CUDA_VISIBLE_DEVICES")
+    return visible.split(",")[logical_device].strip() if visible else str(logical_device)
 
 
 def scientific_config(c):
@@ -216,6 +231,9 @@ def science_hash():
         "utils.py",
         "config.py",
         "data.py",
+        "corpus.py",
+        "provenance.py",
+        "input_audit.py",
         "diffusion.py",
         "models.py",
         "rewards.py",

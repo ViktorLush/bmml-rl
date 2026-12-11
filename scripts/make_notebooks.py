@@ -11,13 +11,13 @@ import subprocess, sys
 repo = Path("/kaggle/working/bmml-rl")
 if not (repo / "src/mnist_ft").is_dir():
     subprocess.check_call(["git", "clone", "https://github.com/ViktorLush/bmml-rl.git", str(repo)])
-subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "-e", str(repo)])
+subprocess.check_call([sys.executable, "-m", "pip", "install", "--no-cache-dir", "-q", "-e", str(repo)])
 sys.path.insert(0, str(repo / "src"))
 from mnist_ft.runner import make_config, run_experiments
 from mnist_ft.auxiliary import prepare_experiment_suite
 from mnist_ft.evaluation import evaluate_experiments
 from mnist_ft.reporting import generate_report, display_results
-from mnist_ft.artifacts import export_artifacts
+from mnist_ft.artifacts import export_suite
 """
 CONFIG = """REPO_PATH = "/kaggle/working/bmml-rl"
 DATASET_PATH = "/kaggle/input/your-mnist-dataset/mnist_train_test_p0.80_sigma0.35_seed42.npz"
@@ -25,7 +25,7 @@ PRETRAINED_PATH = "/kaggle/input/your-conditional-ddpm/pipeline"
 OUTPUT_DIR = "/kaggle/working/results"
 EXPERIMENTS = [
     "grpo_class", "grpo_disc", "grpo_class_disc_003", "grpo_class_disc_010",
-    "am_class", "am_disc", "am_mmd",
+    "grpo_mmd", "am_class", "am_disc", "am_class_disc_003", "am_class_disc_010", "am_mmd",
 ]
 RESUME = True
 CLASSIFIER_ARTIFACTS = None  # optional canonical shared folder with classifier_manifest.json
@@ -37,9 +37,9 @@ cells = [
     SETUP,
     CONFIG,
     "prepare_experiment_suite(config)",
-    "run_experiments(config)",
+    "worker_results = run_experiments(config)",
     "evaluate_experiments(config)\ngenerate_report(config)\ndisplay_results(config)",
-    'complete_archive = export_artifacts(config)\nscientific_archive = export_artifacts(config, compact=True)\nprint(complete_archive, scientific_archive, sep="\\n")',
+    "archives = export_suite(config)",
 ]
 notebook = nb.v4.new_notebook(cells=[nb.v4.new_code_cell(cell) for cell in cells])
 notebook.metadata = {

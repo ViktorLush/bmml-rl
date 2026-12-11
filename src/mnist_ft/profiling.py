@@ -13,7 +13,7 @@ def profile_microbatch(model, step_fn, cfg, device, label, work_items=None):
     state = {key: value.detach().cpu().clone() for key, value in model.state_dict().items()}
     random_state = rng_state()
     records = []
-    size = 4
+    size = min(4, cfg.max_microbatch)
     try:
         while size <= cfg.max_microbatch:
             model.load_state_dict(state)
@@ -30,6 +30,9 @@ def profile_microbatch(model, step_fn, cfg, device, label, work_items=None):
                 peak = torch.cuda.max_memory_allocated(device)
                 total = torch.cuda.get_device_properties(device).total_memory
                 if peak > cfg.memory_fraction * total:
+                    if not records and size > 1:
+                        size = max(1, size // 2)
+                        continue
                     break
                 records.append(
                     {
@@ -42,6 +45,9 @@ def profile_microbatch(model, step_fn, cfg, device, label, work_items=None):
                 size *= 2
             except torch.cuda.OutOfMemoryError:
                 model.zero_grad(set_to_none=True)
+                if not records and size > 1:
+                    size = max(1, size // 2)
+                    continue
                 break
             finally:
                 del optimizer

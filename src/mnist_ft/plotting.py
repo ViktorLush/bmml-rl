@@ -19,6 +19,9 @@ COLORS = {
     "am_class": "#988ed5",
     "am_disc": "#e24a33",
     "am_mmd": "#d65f9e",
+    "grpo_mmd": "#b36a92",
+    "am_class_disc_003": "#7b458b",
+    "am_class_disc_010": "#ac4f78",
 }
 LABELS = {
     "pretrained": "Pretrained",
@@ -29,6 +32,9 @@ LABELS = {
     "am_class": "AM-C",
     "am_disc": "AM-D",
     "am_mmd": "AM-MMD",
+    "grpo_mmd": "GRPO-MMD",
+    "am_class_disc_003": "AM-C+D (λ=.03)",
+    "am_class_disc_010": "AM-C+D (λ=.1)",
 }
 plt.rcParams.update(
     {
@@ -376,6 +382,8 @@ def generate_figures(c, tables):
         save_figure(c, fig, out / f"per_class_{field}", field.replace("_", " "))
     folders = {"pretrained": root / "pretrained"}
     for name in c.experiments:
+        if name not in set(finals.method):
+            continue
         path = root / "runs" / name / "evaluation" / f"iteration_{c.training['iterations']:05d}"
         if (path / "samples/generated_images.npy").exists():
             folders[name] = path
@@ -486,7 +494,16 @@ def generate_figures(c, tables):
             out / "compute_breakdown",
             "Training phase cost; auxiliary preparation and evaluation separate",
         )
-    lambda_names = ["grpo_class", "grpo_class_disc_003", "grpo_class_disc_010", "grpo_disc"]
+    lambda_names = [
+        "grpo_class",
+        "grpo_class_disc_003",
+        "grpo_class_disc_010",
+        "grpo_disc",
+        "am_class",
+        "am_class_disc_003",
+        "am_class_disc_010",
+        "am_disc",
+    ]
     subset = finals[finals.method.isin(lambda_names)]
     if not subset.empty:
         fig, ax = plt.subplots(figsize=(7, 4))
@@ -502,7 +519,10 @@ def generate_figures(c, tables):
         ax.set_ylabel("Independent conditioning accuracy")
         ax.legend()
         save_figure(
-            c, fig, out / "lambda_comparison", "Fixed calibration, reference strength and GRPO budget"
+            c,
+            fig,
+            out / "lambda_comparison",
+            "Shared calibration and reference strength; GRPO/AM update budgets differ",
         )
     manifest = {
         "figures": [
