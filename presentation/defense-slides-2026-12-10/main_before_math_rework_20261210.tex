@@ -1,0 +1,667 @@
+\documentclass[aspectratio=169,11pt]{beamer}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb,mathtools}
+\usepackage{booktabs,array}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usetheme{Madrid}
+\usefonttheme{serif}
+\setbeamertemplate{navigation symbols}{}
+\setbeamercolor{normal text}{fg=black,bg=white}
+\setbeamertemplate{title page}[default][colsep=-4bp,rounded=true,shadow=false]
+
+\ifdefined\presenternotes
+ \setbeameroption{show only notes}
+\else
+ \setbeameroption{hide notes}
+\fi
+
+\title[Distributional Regularization]{Distributional Regularization for RL Fine-Tuning of Diffusion Models}
+\author{}
+\date{December 2026}
+
+\author[K. Kostikov \quad A. Mitin \quad Lushnikov V.]{Konstantin Kostikov \quad A. Mitin \quad Lushnikov V.}
+% The theme drops the title from the footer when the author line is long, so the three boxes get fixed widths
+\setbeamertemplate{footline}{%
+  \hbox{%
+  \begin{beamercolorbox}[wd=.42\paperwidth,ht=2.5ex,dp=1.125ex,leftskip=.3cm plus1fill,rightskip=.3cm]{author in head/foot}
+    \usebeamerfont{author in head/foot}\insertshortauthor
+  \end{beamercolorbox}%
+  \begin{beamercolorbox}[wd=.28\paperwidth,ht=2.5ex,dp=1.125ex,center]{title in head/foot}
+    \usebeamerfont{title in head/foot}\insertshorttitle
+  \end{beamercolorbox}%
+  \begin{beamercolorbox}[wd=.30\paperwidth,ht=2.5ex,dp=1.125ex,leftskip=.3cm,rightskip=.3cm plus1fil]{date in head/foot}
+    \usebeamerfont{date in head/foot}\insertshortdate{}\hspace*{2em}\insertframenumber/\inserttotalframenumber
+  \end{beamercolorbox}}%
+  \vskip0pt}
+\date{December 2026}
+
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\KL}{D_{\mathrm{KL}}}
+\newcommand{\pref}{p_{\mathrm{ref}}}
+\newcommand{\rtask}{r_{\mathrm{task}}}
+\DeclareMathOperator{\clip}{clip}
+\DeclareMathOperator{\std}{std}
+\DeclareMathOperator{\supp}{supp}
+\DeclareMathOperator{\argmax}{arg\,max}
+\newcommand{\slidecaption}[1]{\par\vspace{2mm}\parbox{.94\textwidth}{\centering\small #1}\par}
+\newcommand{\best}[1]{\textbf{#1}}
+
+\begin{document}
+
+\begin{frame}
+ \titlepage
+ \note{This talk is the theoretical part of the accompanying note. The question is whether a task reward can be optimized while the law of the generated samples is controlled explicitly. The proposal adds a discriminator logit to the task reward and updates the denoiser with GRPO. I will state the population objective, the tilt it induces, and the gap between that objective and the clipped surrogate. The experimental part follows this theoretical part.}
+\end{frame}
+
+\begin{frame}{Reward Fine-Tuning}
+ \[
+ x_T\sim\mathcal N(0,I),\qquad
+ x_T\longrightarrow\cdots\longrightarrow x_0=x\sim p_\theta
+ \]
+ \vspace{4mm}
+ \[
+ \boxed{\max_\theta\,\E_{x\sim p_\theta}[\rtask(x)]}
+ \]
+ \slidecaption{Pretraining targets \(p_\theta\approx q\). A task reward scores one sample. The expectation does not specify the law of the samples.}
+ \note{A diffusion model turns Gaussian noise into an endpoint by denoising steps. After pretraining, fine-tuning replaces the modeling goal by an expected task reward: classification, alignment, preference, or a quality score. That expectation can rise while the distribution of outputs moves. The boxed line is the reward-only problem in Section 1 of the note.}
+\end{frame}
+
+\begin{frame}{A Closed-Form Tilt}
+\centering
+\begin{tikzpicture}
+ \begin{axis}[
+  name=densities,
+  scale only axis,
+  width=0.72\textwidth,
+  height=4.15cm,
+  xmin=-4.2, xmax=4.8,
+  ymin=0, ymax=1.15,
+  xlabel={$x$},
+  ylabel={density},
+  legend style={font=\scriptsize, at={(0.02,0.98)}, anchor=north west},
+  tick label style={font=\scriptsize},
+  label style={font=\scriptsize},
+  domain=-4.2:4.8,
+  samples=201,
+  every axis plot/.append style={line width=1pt},
+ ]
+  \addplot[black] {0.55*exp(-0.5*(x+1.6)^2/0.2025)/(0.45*sqrt(2*pi))
+   + 0.45*exp(-0.5*(x-1.5)^2/0.16)/(0.40*sqrt(2*pi))};
+  \addlegendentry{$q$}
+  \addplot[blue] {0.147075*exp(-0.5*(x+1.397620)^2/0.192742)/(0.439024*sqrt(2*pi))
+   + 0.852925*exp(-0.5*(x-1.542308)^2/0.153846)/(0.392232*sqrt(2*pi))};
+  \addlegendentry{$q\,e^{r/\lambda}/Z$}
+  \addplot[red, dashed] {exp(-0.5*(x-2.6)^2/0.35)/(sqrt(0.35)*sqrt(2*pi))};
+  \addlegendentry{$e^{r/\tau}/Z$}
+ \end{axis}
+ \begin{axis}[
+  scale only axis,
+  at={(densities.south west)},
+  anchor=south west,
+  width=0.72\textwidth,
+  height=4.15cm,
+  xmin=-4.2, xmax=4.8,
+  ymin=-3.2, ymax=0.35,
+  axis y line*=right,
+  axis x line=none,
+  ylabel={$r(x)$},
+  tick label style={font=\scriptsize},
+  label style={font=\scriptsize},
+  domain=0.15:4.8,
+  samples=80,
+  legend style={font=\scriptsize, at={(0.98,0.98)}, anchor=north east},
+ ]
+  \addplot[black!60, dotted, line width=1pt] {-0.5*(x-2.6)^2};
+  \addlegendentry{$r(x)$}
+ \end{axis}
+\end{tikzpicture}
+\slidecaption{Analytic toy, not a trained model. \(r(x)=-(x-2.6)^2/2\) peaks off both modes of \(q\). Dashed: entropy-smoothed reward maximizer. Blue: \(q\,e^{r/\lambda}/Z\) at \(\lambda=4\), still supported on \(q\).}
+ \note{The mixture is \(0.55\) times a Gaussian at \(-1.6\) plus \(0.45\) times a Gaussian at \(1.5\). The reward is a downward parabola centered at \(2.6\), outside both modes. The red curve is the maximizer of expected reward plus \(0.35\) times entropy: a Gaussian at \(2.6\). The blue curve is the exact reverse-KL tilt of the data at lambda \(4\). It reweights the two modes and cannot place mass where \(q\) is zero. It does not keep the original mode weights. These curves are closed forms, not samples from a diffusion model.}
+\end{frame}
+
+\begin{frame}{The Objective}
+ \[
+ \boxed{J(\theta)
+ =\E_{p_\theta}[\rtask]
+ -\lambda\,\KL(p_\theta\| q),
+ \qquad\lambda>0}
+ \]
+ \slidecaption{The first term is the task. The second is reverse KL to the real data, not to the pretrained model. An extra \(\beta\,\KL(p_\theta\|\pref)\) is a different objective.}
+ \note{This is the primary problem in Section 3. The coefficient lambda is positive. Absolute continuity of \(p_\theta\) with respect to \(q\), a finite KL, and an integrable reward are assumed for the population identities. The pretrained law initializes the policy and is not a penalty inside \(J\). Adding a reference KL changes the unrestricted target to a product of powers of \(q\) and \(p_{\mathrm{ref}}\). That extension is not part of the method on the later slides.}
+\end{frame}
+
+\begin{frame}{Four Sources}
+\centering
+\small
+\setlength{\tabcolsep}{5pt}
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{lll}
+\toprule
+Work & What is controlled & What is optimized \\
+\midrule
+Flow-GRPO & Pretrained policy & GRPO, transition KL \\
+Adjoint Matching & Pretrained model & Control cost \\
+DRL & Data via a base ratio & Frozen logit, KL-regularized RL \\
+DFR & Mostly the pretrained law & Functional sample rewards \\
+\bottomrule
+\end{tabular}
+
+ \note{Flow-GRPO supplies the stochastic denoising policy, the group advantage, and the clipped ratio. Adjoint Matching supplies the exponential tilt and the fact that path KL is a quadratic control cost, strictly above endpoint KL in general. Discriminator-guided RL supplies the logit as a density ratio, and their discriminator is frozen against the base model and their optimizer is adjoint matching. DFR turns a distributional functional into a detached per-sample reward, and their experiments use MMD, Fréchet distance, and DreamSim diversity, mainly against the pretrained law, and their algorithm centers that term separately. We use the first-variation idea on reverse KL to the data, and we add the logit before group normalization.}
+\end{frame}
+
+\begin{frame}{Three Different Laws}
+\centering
+\begin{tikzpicture}
+ \begin{axis}[
+  width=0.78\textwidth,
+  height=4.3cm,
+  xmin=-4.2, xmax=4.6,
+  ymin=0, ymax=0.72,
+  xlabel={$x$},
+  ylabel={density},
+  legend style={font=\scriptsize, at={(0.98,0.98)}, anchor=north east},
+  tick label style={font=\scriptsize},
+  label style={font=\scriptsize},
+  domain=-4.2:4.6,
+  samples=201,
+  every axis plot/.append style={line width=1pt},
+ ]
+  \addplot[black] {0.55*exp(-0.5*(x+1.6)^2/0.2025)/(0.45*sqrt(2*pi))
+   + 0.45*exp(-0.5*(x-1.5)^2/0.16)/(0.40*sqrt(2*pi))};
+  \addlegendentry{$q$}
+  \addplot[black!55, dashed] {exp(-0.5*x^2/1.3225)/(1.15*sqrt(2*pi))};
+  \addlegendentry{$\pref$}
+  \addplot[blue] {0.50*exp(-0.5*(x+1.45)^2/0.25)/(0.50*sqrt(2*pi))
+   + 0.50*exp(-0.5*(x-1.35)^2/0.2304)/(0.48*sqrt(2*pi))};
+  \addlegendentry{$p_\theta$}
+ \end{axis}
+\end{tikzpicture}
+\slidecaption{Same formulas, uniform grid on \([-8,8]\). \(\KL(p_\theta\| q)\approx 0.09\), \(\KL(p_\theta\|\pref)\approx 0.50\), \(\KL(\pref\| q)\approx 1.61\). Matching \(\pref\) is not matching \(q\).}
+ \note{The black curve is the data mixture from the previous toy. The dashed curve is a wide Gaussian at zero, standing in for a pretrained law. The blue curve is a current two-mode law. The three KL numbers are quadrature of these densities, not measurements from a model. The small KL to the data and the larger KL to the reference are different penalties. Nothing in the construction sets the reference equal to the data.}
+\end{frame}
+
+\begin{frame}{Two Tilts}
+ \[
+ p_\beta^*(x)
+ =\frac{\pref(x)\,e^{r(x)/\beta}}{Z_\beta}
+ \qquad
+ p_\lambda^*(x)
+ =\frac{q(x)\,e^{\rtask(x)/\lambda}}{Z_\lambda}
+ \]
+ \vspace{2mm}
+ \[
+ \E_p[\rtask]-\lambda\KL(p\| q)
+ =\lambda\log Z_\lambda-\lambda\KL(p\| p_\lambda^*)
+ \]
+ \slidecaption{Left: tilt of the pretrained law. Right: tilt of the data, the unrestricted maximizer of \(J\). A constant reward gives \(p_\lambda^*=q\). Smaller \(\lambda\) weights the reward more.}
+ \note{The left formula is the standard KL-regularized reward problem: the optimum reweights the reference. If that reference is not the data, staying near it does not mean staying near the data. The right formula is Proposition 3.1 of the note. The identity underneath is the proof: \(J\) equals a constant minus lambda times KL to the tilt, so the tilt is the unique unrestricted maximizer when the normalizer is finite and the tilted reward is integrable. Reverse KL cannot put mass outside the support of \(q\). It also does not guarantee that a restricted model keeps every mode.}
+\end{frame}
+
+\begin{frame}{GRPO on Denoising Steps}
+ \[
+ \pi_\theta(x_{t-1}\mid x_t)
+ =\mathcal N\bigl(\mu_\theta(x_t,t),\,\sigma_t^2 I\bigr)
+ \]
+ \vspace{1mm}
+ \[
+ A_i=\frac{r_i-\bar r}{\std(r_1,\ldots,r_G)+\varepsilon},
+ \qquad
+ \rho_{i,t}
+ =\frac{\pi_\theta(x_{t-1}^{(i)}\mid x_t^{(i)})}
+ {\pi_{\theta_{\mathrm{old}}}(x_{t-1}^{(i)}\mid x_t^{(i)})}
+ \]
+ \vspace{1mm}
+ \[
+ J_{\mathrm{clip}}
+ =\E_{i,t}\Bigl[
+ \min\bigl\{\rho_{i,t}A_i,\,
+ \clip(\rho_{i,t},1-\epsilon,1+\epsilon)A_i\bigr\}
+ \Bigr]
+ \]
+ \slidecaption{\(\theta_{\mathrm{old}}\) is the rollout policy. \(\pi_{\mathrm{ref}}\) is a different, frozen policy. Likelihood ratios use stochastic kernels. A Dirac step is left out of \(\rho\).}
+ \note{Denoising is a Markov decision process: the state is time and the current noisy sample, the action is the previous sample. For Gaussian transitions the path gradient of an endpoint reward is the reward times the sum of score terms of those kernels. GRPO replaces the reward by a group-relative advantage and clips the importance ratio, as in Flow-GRPO. The ratio is always against the policy that collected the group, not against the pretrained reference. A separate transition KL to the reference is the Flow-GRPO regularizer. It is not the data KL in \(J\), and a path KL is at least the endpoint KL, with equality only if the conditional paths agree. Their Section 5.3 is motivation: without a KL term they saw quality or diversity drop on some tasks. That is not a claim that GRPO always collapses.}
+\end{frame}
+
+\begin{frame}{The Density Ratio as a Reward}
+ \[
+ \frac{\delta}{\delta p}\KL(p\| q)
+ =\log\frac{p(x)}{q(x)}+1
+ \]
+ \vspace{2mm}
+ \[
+ \boxed{\rtask(x)+\lambda\log\frac{q(x)}{p_\theta(x)}}
+ \]
+ \vspace{2mm}
+ \[
+ \nabla_\theta J
+ =\E_{p_\theta}\!\left[
+ \left(\rtask(x)+\lambda\log\frac{q(x)}{p_\theta(x)}\right)
+ \nabla_\theta\log p_\theta(x)\right]
+ \]
+ \slidecaption{The \(+1\) drops because \(\E[\nabla_\theta\log p_\theta]=0\). Inside this estimator the ratio is a detached scalar. Do not also differentiate through it.}
+ \note{DFR's point is that the gradient of a distributional functional is an expectation of its first variation times the score. For reverse KL the variation is log p over q plus one. The negative variation, times lambda, is the distributional reward. Constants disappear from a score-function gradient. The dependence of the ratio on \(p_\theta\) is already inside the first variation, so the estimator treats the number as a weight. Differentiating a learned logit is a different estimator and is not part of this identity. On a trajectory the same weight multiplies the sum of transition scores, provided those transitions are the parameterized stochastic ones.}
+\end{frame}
+
+\begin{frame}{Estimating the Ratio}
+ \[
+ \mathcal L_D
+ =-\tfrac12\E_q[\log D_\phi]
+ -\tfrac12\E_{p_\theta}[\log(1-D_\phi)]
+ \]
+ \vspace{2mm}
+ \[
+ D^*(x)=\frac{q(x)}{q(x)+p_\theta(x)},
+ \qquad
+ \boxed{s_\phi(x)\approx\log\frac{q(x)}{p_\theta(x)}}
+ \]
+ \note{Neither density is available in closed form. Both can be sampled. Balanced logistic loss has the displayed pointwise optimum wherever both densities are positive, and the logit of that optimum is exactly log q over p. The softplus form of the same loss avoids saturating the sigmoid. The identity needs equal class priors, enough capacity, overlapping support, and a near-population fit. A prior other than one half adds a known constant to the logit. Finite samples and nearly disjoint supports make logits large and poorly calibrated. Classification accuracy alone does not certify the ratio.}
+\end{frame}
+
+\begin{frame}{The Update}
+\centering
+\begin{tikzpicture}[
+  font=\small,
+  box/.style={draw, align=center, inner sep=3pt, text width=2.7cm, minimum height=0.95cm},
+  arr/.style={-{Stealth[length=2.2mm]}, thick}
+ ]
+ \node[box] (pol) at (0,0) {policy \(\pi_\theta\)\\ \(x_T\to\cdots\to x_0\)};
+ \node[box] (samp) at (4.15,0) {group\\ \(x_0^{(1)},\ldots,x_0^{(G)}\)};
+ \node[box] (rew) at (8.3,0) {\(R_i=\rtask+\lambda s_\phi\)};
+ \node[box] (disc) at (8.3,1.85) {logit \(s_\phi\)\\ \(q\) against \(p_\theta\)};
+ \node[box] (adv) at (8.3,-1.9) {advantage \(A_i\)};
+ \node[box] (upd) at (0,-1.9) {clipped \(\rho_{i,t}A_i\)};
+ \draw[arr] (pol) -- (samp);
+ \draw[arr] (samp) -- (rew);
+ \draw[arr] (rew) -- (adv);
+ \draw[arr] (adv.west) -- (upd.east);
+ \draw[arr] (upd.north) -- (pol.south);
+ \draw[arr] (disc.south) -- (rew.north);
+\end{tikzpicture}
+\slidecaption{The logit is fit on data and an independent draw from the current policy, then detached. It is added to the task reward before the group mean and standard deviation.}
+ \note{Read the picture left to right, then down, then back. The policy rolls out a group. A discriminator trained on real data against current-policy fakes supplies a logit. The scalar reward is the task reward plus lambda times that logit. Group-relative advantages of those combined rewards enter the clipped GRPO update, which is the arrow back to the policy. The discriminator does not receive a gradient from the policy step. This is the estimator in Section 3.6, not a report of a training run.}
+\end{frame}
+
+\begin{frame}{The Practical Surrogate}
+ \[
+ R_i=\rtask(x_0^{(i)})+\lambda s_\phi(x_0^{(i)}),
+ \qquad
+ A_i=\frac{R_i-\bar R}{\std(R)+\varepsilon}
+ \]
+ \vspace{3mm}
+ \[
+ \boxed{J_{\mathrm{ours}}
+ =\E_{i,t}\Bigl[
+ \min\bigl\{\rho_{i,t}A_i,\,
+ \clip(\rho_{i,t},1-\epsilon,1+\epsilon)A_i\bigr\}
+ \Bigr]}
+ \]
+ \slidecaption{Exact current ratio, no clipping, and no group normalization recover the score-function gradient of \(J\). The boxed objective does not.}
+ \note{For the population discriminator, the expected logit equals minus KL of the current law to the data. That is why the logit is the right weight. The implemented update then changes the estimator: the group mean is not an independent baseline, the random standard deviation rescales the advantage, clipping localizes the ratio, and several policy steps make the logit stale. DFR's Algorithm 1 centers the distributional term and adds it to an already normalized task advantage. Here the two rewards are added first, then normalized together. If the task reward is constant inside a group, its advantage is zero and only the logit ranks the group. None of this is exact gradient ascent on \(J\).}
+\end{frame}
+
+\begin{frame}{Online and Frozen Logits}
+ \[
+ s_{\phi_k}(x)\approx\log\frac{q(x)}{p_{\theta_k}(x)}
+ \qquad
+ s_{\phi_0}(x)\approx\log\frac{q(x)}{\pref(x)}
+ \]
+ \vspace{3mm}
+ \[
+ \E_p\!\left[\rtask+\lambda\log\frac{q}{\pref}\right]
+ -\lambda\KL(p\|\pref)
+ =J
+ \]
+ \slidecaption{Left: refresh against the current law. Right: one fit against the base model. The identity needs the exact frozen ratio and an endpoint KL with the same coefficient. A path KL leaves an extra term.}
+ \note{The negative class decides the ratio. Online negatives estimate the first variation of the current reverse KL, so the discriminator has to be refit as the policy moves. A frozen discriminator estimates q over the pretrained law. Maximizing that logit alone is not \(J\): the expectation equals \(J\) plus lambda times KL to the reference. Subtracting that same endpoint KL cancels the extra term. Replacing it by a path KL leaves the conditional-path divergence. Group normalization, clipping, and an approximate logit break the identity in either case. Online and frozen are different objectives once those approximations are present.}
+\end{frame}
+
+\begin{frame}{Three Open Questions}
+\centering
+\small
+\setlength{\tabcolsep}{6pt}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{ll}
+\toprule
+Reward in the group & Question \\
+\midrule
+\(\rtask\) & How far does the generated law move? \\
+\(s_\phi\) & Can the ratio reward move \(p_\theta\) toward \(q\)? \\
+\(\rtask+\lambda s_\phi\) & Does the sum improve the trade-off? \\
+\bottomrule
+\end{tabular}
+\slidecaption{The experiments that follow address these three questions.}
+ \note{The hypothesis in the note is that a discriminator ratio can improve the trade-off between the task and alignment with the data. It is a hypothesis. Reverse KL does not promise to keep every mode. A feature-space logit matches pushforward laws, not the original laws. The conditional version uses \(\log q(x\mid c)\) over \(p_\theta(x\mid c)\), with the same condition marginal on real and fake samples, and one condition per GRPO group. Those variants are in the backup slides. The experimental part that follows addresses these questions on MNIST and ImageNet64.}
+\end{frame}
+
+% ---------- Experiments ----------
+
+% ---------- MNIST ----------
+
+\begin{frame}{MNIST, All Digits: Rewards Compared}
+\centering
+\small
+\begin{tabular}{llccc}
+\toprule
+Method & Reward & Updates & MMD$^2$ \\
+\midrule
+Pretrained & none & 0 & 0.1362 \\
+SFT & none, epsilon-MSE & 100 & 0.00382 \\
+GRPO & discriminator, frozen & 100 & 0.0936 \\
+GRPO & Gaussian feature KL & 100 & \best{0.00176} \\
+GRPO & MMD, pixel space & 100 & 0.00340 \\
+AM & Gaussian feature KL & 100 & 0.00429 \\
+AM & MMD & 100 & 0.0110 \\
+\bottomrule
+\end{tabular}
+\note{GRPO: 64 trajectories per iteration, groups of 16, 8 transitions per trajectory, 2 PPO epochs, clip 0.1, transition KL to the base with weight 0.1. A discrete Adjoint Matching is used. The Gaussian feature KL uses model statistics from a buffer of 512 generations refreshed every 5 iterations. The MMD reward is the first variation with three RBF kernels. The class reward on digit 8 only raised the share of digit 8 above SFT and made both distribution metrics worse than those of the pretrained model. With a frozen discriminator 40.6\% of the generations were classified as zero and none as one. The SFT and AM rows after continuation to 200 updates: feature KL 4.67 and 8.88, MMD squared 0.00395 and 0.00738 for the Gaussian KL, 39.0 and 0.0293 for AM with MMD.}
+\end{frame}
+
+\begin{frame}{Noisy MNIST and the Clean Reward Data}
+\centering
+\includegraphics[width=.98\textwidth,height=5.2cm,keepaspectratio]{figures/dataset.pdf}\slidecaption{80\% corrupted, $\sigma=0.35$. Fine-tuning uses 11,200 originally clean images.}
+\note{Unconditional DDPM UNet with 1.07M parameters, pretrained on 70000 MNIST images of which 80\% were corrupted. The task is to turn this noisy generator into a clean one. The held-out clean images overlap the pretraining data, so they test denoising and not generalization. Rewards act on 36 features: a frozen small CNN classifier (32) and 4 handcrafted noise features. Metrics: MMD squared with RBF kernels and a Gaussian feature KL between 512 generated and held-out clean features.}
+\end{frame}
+
+
+\begin{frame}{MNIST: Distance to Clean Data Over 500 Iterations}
+\centering
+\includegraphics[width=.98\textwidth,height=5.5cm,keepaspectratio]{figures/validation.pdf}\slidecaption{MMD squared: 512 generated vs the same 512 clean holdout images. Lower is better.}
+\note{All three methods completed 500 outer iterations with seed 0. SFT and AM each made 500 optimizer updates. GRPO made 1000 updates through two PPO epochs per iteration. All 25 saved evaluations per method are complete at iterations 20 through 500. The baseline MMD squared is 0.1383. Final values: SFT 0.00056, GRPO with the Gaussian feature KL 0.00263, AM with the Gaussian feature KL 0.00457. Training time without evaluation: 24 s, 1305 s and 2484 s.}
+\end{frame}
+
+\begin{frame}{MNIST: Generations After 500 Iterations}
+\centering
+\includegraphics[width=.98\textwidth,height=5.5cm,keepaspectratio]{figures/samples-final.pdf}\slidecaption{First 10 of 512 saved samples per method. Common initial noise and sampler.}
+\note{Base images are from the saved pretrained model evaluation. Fine-tuned images are from the completed iteration 500 evaluations, not intermediate checkpoints or selected best samples. All use seed 81023 and the same 100-node sampler. SFT and AM completed 500 updates, GRPO 1000.}
+\end{frame}
+
+\begin{frame}{MNIST: Class Coverage and Training Cost}
+\centering
+\includegraphics[width=.98\textwidth,height=5.5cm,keepaspectratio]{figures/coverage-cost.pdf}\note{Class shares are independent evaluator predictions on 512 final images. Training, rollout and reward-buffer totals are 24.157 seconds for SFT, 1305.134 seconds for GRPO, and 2484.015 seconds for AM. The reward-buffer timer includes generation of 512 fresh samples. Supervised fine-tuning on clean data reached the same or better quality at about 2\% of the time of GRPO.}
+\end{frame}
+
+\begin{frame}{MNIST, Digits 5 to 9: GRPO With and Without a Discriminator}
+\centering
+\includegraphics[width=.98\textwidth,height=5.5cm,keepaspectratio]{figures/mnist_discriminator_samples.png}\slidecaption{The same 16 initial noises. Task reward: the image is classified as a digit from 5 to 9.}
+\note{The task reward is binary, from a frozen classifier (98.9\% accuracy on clean and 61.7\% on corrupted test images). Cleanliness is not part of the reward, so a noisy digit counts as success. A small CNN discriminator is trained along with the policy: at every iteration two steps on 64 clean images of all ten classes and 64 fresh generations. The total reward is the task reward plus 0.1 times the logit of the discriminator. There is no KL penalty. Both runs: 8 groups of 8 trajectories, 100 iterations, 2 policy epochs, clip 0.2, one seed, two Tesla T4. Kaggle notebook, seed 42.}
+\end{frame}
+
+\begin{frame}{MNIST, Digits 5 to 9: Task and Distribution}
+\centering
+\small
+\begin{tabular}{lccc}
+\toprule
+Metric on 5000 images & Pretrained & GRPO & GRPO + D \\
+\midrule
+Accuracy, independent classifier & 0.6122 & \best{0.9746} & 0.9640 \\
+Class-conditional FID, target classes & 307.8 & 743.8 & \best{102.9} \\
+Fine-tuning time, s & & \best{437} & 634 \\
+\bottomrule
+\end{tabular}
+
+\note{The evaluation uses an independent classifier (97.6\% on clean and 75.7\% on corrupted test images) and the FID in its 128-dimensional features. Diversity ratio on the target classes: 1.141, 0.687, 0.959. At equal task success of 93.3\% (GRPO at iteration 80 against the discriminator run at iteration 30) the FID to the real data is 1870 against 545, the diversity ratio 0.51 against 1.02 and the total variation of the class distribution over the target digits 0.74 against 0.20. Once the task reward is the same inside a group, its advantage is zero and the plain GRPO run stops learning. The pretrained model stays closest to the real data, as it has not been pushed toward five classes. The two objectives conflict: the task asks for five classes, the data distribution has ten.}
+\end{frame}
+
+\begin{frame}{MNIST: GRPO With a Pixel MMD Reward}
+\centering
+\includegraphics[width=.98\textwidth,height=5.5cm,keepaspectratio]{figures/mnist_pixel_mmd.png}\slidecaption{The same initial noise and transition noise before and after 100 GRPO updates. MMD$^2$ in pixels, 512 against 512: 0.0203 before, 0.0034 after.}
+\note{Pixel-space MMD with three RBF kernels whose bandwidths are fixed from the median clean training-image distance. Reward pool: 12016 clean images from the observed training split. Evaluation references: 512 clean official test images, disjoint from the reward pool. Groups of 8, 4 groups per update, 4 stochastic transitions from a 40-step DDPM trajectory, learning rate 3e-6. One run. The pretrained model saw the train and test union, so this confirms the change of the chosen metric and not generalization.}
+\end{frame}
+
+% ---------- ImageNet64 ----------
+
+\begin{frame}{ImageNet64: A Class Reward Collapses the Samples}
+\centering
+\includegraphics[width=.98\textwidth,height=5.5cm,keepaspectratio]{figures/imagenet_red.png}\slidecaption{The same 16 classes and noises: base model (top) and after 80 iterations of GRPO with the online class reward (bottom).}
+\note{Pilot on 32 classes. U-ViT M/4. The reward is the class logit from a discriminator refreshed online. The class MMD squared rose from 0.071 to 0.202 and the samples collapsed to red textures. A pixel CNN discriminator on ImageNet64 gave balanced accuracy 0.996, but one 3 by 3 blur moved the mean fake logit from $-8.5$ to $+11.8$.}
+\end{frame}
+
+\begin{frame}{ImageNet64: One Model, Two Samplers}
+\centering
+\includegraphics[width=.98\textwidth,height=5.5cm,keepaspectratio]{figures/imagenet_samplers.png}\slidecaption{Base model, the same initial noises and classes. Euler--Maruyama in FP16 and DDIM with $\eta=1$ in float32, 100 steps.}
+\note{Euler-Maruyama leaves a grain that real images do not have. DDIM images are clean and smoother than real ones. The full sheet has 32 noises per sampler.}
+\end{frame}
+
+\begin{frame}{ImageNet64: Adjoint Matching With a Discriminator Reward}
+\centering
+\includegraphics[width=.9\textwidth,height=5.5cm,keepaspectratio]{figures/imagenet_am_reward.png}\slidecaption{Reward on the training trajectories by optimizer step. The run was stopped at step 382.}
+\note{The reward is the DINOv2-B head at step 1000 trained on DDIM fakes of the base model. DDIM with eta 1 in float32, 100 steps, is the training sampler. Recipe of the paper: batch 576, buffers of 2304 trajectories with 5 passes, Adam at 1e-5 with 200 warmup steps, beta 1. Eight cards. The evaluation at step 300 is shown as a point. The base model scores $-8.75$ under this head.}
+\end{frame}
+
+\begin{frame}{ImageNet64: Adjoint Matching at Step 300}
+\centering
+\small
+\begin{tabular}{lccc}
+\toprule
+ & Reward & FD & FID \\
+\midrule
+Base model & $-8.75$ & 767.8 & 63.69 \\
+Step 300 & $-3.62$ & 654.4 & 56.11 \\
+Real images & $+7.46$ & 529.1 & 52.40 \\
+\bottomrule
+\end{tabular}
+\slidecaption{DDIM sampler, 1024 generated against 1024 real images. The real row is the floor between two real samples.}
+\note{The model closed 47\% of the FD gap to the floor and 67\% of the FID gap in 300 steps. The colour statistics moved away from the real means: saturation fell from 0.288 to 0.242 against 0.307 for real images, and brightness rose from 0.465 to 0.477 against 0.455. Sharpness is unchanged at 0.059. Under the Euler-Maruyama sampler, which is not used for training, the images did not change: FD 850.3 to 842.2, FID 81.75 to 83.04, reward $+9.90$ to $+11.38$. One evaluation inside the run.}
+\end{frame}
+
+\begin{frame}{ImageNet64: Open Classifiers as a Class Reward}
+\centering
+\small
+\begin{tabular}{lcc}
+\toprule
+Classifier & Top-1 on real & Top-1 on fakes \\
+\midrule
+Our ResNet50 V2 & 0.537 & -- \\
+OpenAI guided-diffusion, 64$\times$64 & 0.568 & 0.460 \\
+ConvNeXt-L & 0.685 & 0.459 \\
+EfficientNetV2-XL & 0.729 & 0.483 \\
+EVA-02-Base & 0.763 & 0.506 \\
+EVA-02-Large & \best{0.819} & 0.505 \\
+\bottomrule
+\end{tabular}
+\slidecaption{Top-1 accuracy on 10000 validation images and on 4000 fakes of the base model.}
+\note{Fakes of the base model are generated with the DDIM sampler. The best classifiers reach 0.82 on real images and 0.51 on fakes of the base model.}
+\end{frame}
+
+\begin{frame}{ImageNet64, Wallaby: Change From the Pretrained Model by Reward}
+\centering
+\includegraphics[width=.98\textwidth,height=5.5cm,keepaspectratio]{figures/wallaby_rewards.png}
+\note{U-ViT M/4, class wallaby (104), 128 generated images per seed. Of the canonical 110 images, 80 are used for the reward, 20 for dev and 10 for the official val. The class reward is the log probability of wallaby under a frozen ResNet-50. MMD squared uses ResNet-18 features. In a mixed reward both parts are divided by fixed scales measured on the pretrained model before they are added. With weight 0.5 both mixed rewards raised the mean log probability more than the class reward on both seeds, while the top-1 effect depended on the seed. For the pure MMD reward the sign of the change of MMD squared on val differed between seeds. The networks that measure the metrics are also used in the reward, so an external evaluation is needed.}
+\end{frame}
+
+\begin{frame}{ImageNet64, Wallaby: One Objective, Three Methods}
+\centering
+\includegraphics[width=.98\textwidth,height=5.5cm,keepaspectratio]{figures/wallaby_methods.png}\slidecaption{Reward: class plus MMD with weight 0.5.}
+\note{Six training runs: three methods on two seeds. The measurements at 24, 48, 96 and 192 batches are sequential snapshots of one run, the DRaFT-2 runs were then continued to 384 batches. A batch has 16 trajectories. GRPO makes two AdamW steps per batch, DRaFT-2 and the discrete Adjoint Matching one. Training trajectories of AM use DDPM with eta 1, all models are evaluated with the same DDIM with eta 0.5 and 32 steps.}
+\end{frame}
+
+\begin{frame}{ImageNet64, Wallaby: Metrics of the Three Methods}
+\begin{tabular}{lccccc}
+\toprule
+Method & Batches & Top-1, ResNet-50 & MMD$^2$ dev & MMD$^2$ val & Diversity \\
+\midrule
+GRPO & 192 & 0.285 & 0.0024 & 0.0117 & 0.778 \\
+Adjoint Matching & 192 & 0.289 & 0.0006 & 0.0150 & 0.784 \\
+DRaFT-2 & 192 & 0.547 & 0.0056 & 0.0219 & 0.756 \\
+DRaFT-2 & 384 & 0.688 & 0.0097 & 0.0282 & 0.741 \\
+\bottomrule
+\end{tabular}
+\slidecaption{Mean of two seeds. MMD$^2$ of the pretrained model on val: 0.0144. Dev has 20 and val has 10 real images.}
+\note{Diversity is the mean distance between ResNet-18 features of the generations. On the mixed dev objective DRaFT-2 is higher than GRPO and AM at every measured budget. DRaFT-2 at 48 batches improved the mean top-1 and both MMD squared values against the pretrained model. At 384 batches it has the highest top-1 on both seeds while MMD squared on val grows on both seeds. At 192 batches AM has the lowest MMD squared on dev and GRPO the lowest on val. With two seeds and ten real val images a stable advantage of one method cannot be established. Training time at 192 batches: 505 s for AM, 218 s for DRaFT-2, 221 s for GRPO.}
+\end{frame}
+
+\appendix
+
+% ---------- Backup slides of the theory ----------
+
+
+\begin{frame}{Backup: Why the Tilt Is Optimal}
+ \[
+ p_\lambda^*(x)=\frac{q(x)\,e^{\rtask(x)/\lambda}}{Z_\lambda},
+ \qquad
+ Z_\lambda=\E_q[e^{\rtask/\lambda}]
+ \]
+ \vspace{3mm}
+ \[
+ \E_p[\rtask]-\lambda\KL(p\| q)
+ =\lambda\log Z_\lambda-\lambda\KL(p\| p_\lambda^*)
+ \]
+ \slidecaption{KL is nonnegative, so \(p_\lambda^*\) is the unique unrestricted maximizer when \(Z_\lambda\) is finite and the tilted reward is integrable.}
+ \note{Substitute \(\log(p_\lambda^*/q)=\rtask/\lambda-\log Z_\lambda\) into KL of \(p\) to the tilt. The objective becomes a constant minus lambda times that KL. Equality holds only at the tilt, almost everywhere. Stationarity of the Lagrangian gives the same candidate. The KL identity is what proves it is a maximum. A model class that does not contain the tilt need not attain it.}
+\end{frame}
+
+\begin{frame}{Backup: Path KL Is Larger}
+ \[
+ \KL(p_\theta\|\pref)
+ \leq
+ \KL(\mathbb P_\theta\|\mathbb P_{\mathrm{ref}})
+ \]
+ \vspace{2mm}
+ \[
+ \KL(\mathbb P_\theta\|\mathbb P_{\mathrm{ref}})
+ =\KL(p_\theta\|\pref)
+ +\E_{p_\theta}\!\left[
+ \KL\bigl(\mathbb P_\theta(\cdot\mid x)\,\|\,\mathbb P_{\mathrm{ref}}(\cdot\mid x)\bigr)
+ \right]
+ \]
+ \vspace{2mm}
+ \[
+ \KL(\mathbb P_\theta\|\mathbb P_{\mathrm{ref}})
+ =\tfrac12\E\!\left[\int_0^1\|u_\theta\|^2\,ds\right]
+ \]
+ \slidecaption{Data processing and the chain rule. The last line is Girsanov, under a common initial law and the usual integrability conditions. Adjoint matching is not the optimizer used here.}
+ \note{Projecting a path onto its endpoint cannot increase KL, so a path penalty is at least the endpoint penalty. The gap is the divergence of the paths given the endpoint. In the controlled SDE the same path KL equals expected control energy. A fixed initial-noise law can bias the value function relative to the desired endpoint tilt. Adjoint Matching removes that bias inside its family with a memoryless noise schedule. We cite that fact and do not derive their matching algorithm. GRPO remains the update.}
+\end{frame}
+
+\begin{frame}{Backup: Conditions and Features}
+ \[
+ \rtask(x,c)+\lambda\log\frac{q(x\mid c)}{p_\theta(x\mid c)}
+ \]
+ \vspace{4mm}
+ \[
+ \rtask(x)+\lambda\log\frac{q_E(E(x))}{p_{\theta,E}(E(x))},
+ \qquad
+ p_{\theta,E}=E_\# p_\theta
+ \]
+ \slidecaption{Top: one condition per group, and the same condition marginal on real and fake samples. Bottom: a frozen encoder. Matching features does not match the sample laws.}
+ \note{The conditional objective averages, over the condition, the task reward minus lambda times conditional reverse KL. The logit identity needs the real and fake pairs to share the condition marginal. Otherwise the discriminator also fits the ratio of those marginals. An unconditional discriminator only sees the mixture. If the logit is computed from frozen features, the penalty is reverse KL of the pushforwards. Data processing says that feature KL is at most the full KL. Coordinates the encoder ignores are free for the task reward to move.}
+\end{frame}
+
+\begin{frame}{References}
+ \footnotesize
+ \begin{thebibliography}{9}
+ \setlength{\itemsep}{1.1mm}
+ \setbeamertemplate{bibliography item}[text]
+ \bibitem{liu2025flowgrpo}
+ J.~Liu et al.
+ \newblock Flow-GRPO: Training Flow Matching Models via Online RL.
+ \newblock NeurIPS, 2025. arXiv:2505.05470.
+ \bibitem{domingo2025adjoint}
+ C.~Domingo-Enrich, M.~Drozdzal, B.~Karrer, and R.~T.~Q.~Chen.
+ \newblock Adjoint Matching. arXiv:2409.08861, 2025.
+ \bibitem{beltran2026drl}
+ N.~Beltran-Velez et al.
+ \newblock The Reward Was in Your Data All Along. arXiv:2606.19162, 2026.
+ \bibitem{passaro2026dfr}
+ R.~Passaro et al.
+ \newblock Distribution-Based Regularization for Reward Fine-Tuning.
+ \newblock arXiv:2610.24897, 2026.
+ \end{thebibliography}
+ \note{These four papers are the sources of the note. Flow-GRPO: stochastic policies and GRPO. Adjoint Matching: the tilt and path KL. DRL: the discriminator logit. DFR: the first variation. The talk stops at the three open questions. Backup slides are for questions about the tilt proof, path KL, and conditional or feature rewards.}
+\end{frame}
+
+% ---------- Backup slides ----------
+
+\begin{frame}{Backup: MNIST, Clean Digit 8 Only}
+\centering
+\setlength{\tabcolsep}{4pt}
+\small
+\begin{tabular}{llccc}
+\toprule
+Method & Reward & Class-8 rate & Feature KL & MMD$^2$ \\
+\midrule
+SFT & none, epsilon-MSE & 0.594 & 16.7 & 0.0346 \\
+GRPO & class & 0.635 & 127.3 & 0.4882 \\
+GRPO & categorical KL & 0.662 & 131.2 & 0.4220 \\
+GRPO & Gaussian feature KL & 0.439 & 15.2 & 0.0731 \\
+GRPO & MMD & 0.576 & \best{11.9} & \best{0.0332} \\
+GRPO & discriminator & \best{0.678} & 10.7 & 0.0509 \\
+AM & Gaussian feature KL & 0.270 & 26.1 & 0.1175 \\
+AM & MMD & 0.602 & 40.2 & 0.0619 \\
+\bottomrule
+\end{tabular}
+\slidecaption{1081 clean train images. Seed 0. Pretrained: class-8 rate 0.146, feature KL 104.0, MMD$^2$ 0.311.}
+\note{100 updates for SFT and AM, 200 for GRPO. The class reward and the categorical KL raised the share of digit 8 above that of SFT while both distribution metrics became worse than those of the pretrained model.}
+\end{frame}
+
+\begin{frame}{Backup: Is the Feature Distribution Gaussian?}
+\centering
+\setlength{\tabcolsep}{4pt}
+\small
+\begin{tabular}{lccc}
+\toprule
+Model of the data & MMD$^2$ to the data & Perm. $p$ & Impossible feat. \\
+\midrule
+One Gaussian, ridge 0.05 & 0.00599 & 0.005 & 60.9\% \\
+One Gaussian, no ridge & 0.00609 & 0.005 & 26.2\% \\
+Mixture of 10 class-conditional Gaussians & 0.00096 & 0.055 & -- \\
+\bottomrule
+\end{tabular}
+\slidecaption{MNIST features. A single Gaussian is rejected, a class-conditional mixture is not.}
+\note{The features are multimodal by class. The single Gaussian also produces values that the handcrafted noise features cannot take.}
+\end{frame}
+
+\begin{frame}{Backup: MNIST, Number of Sampling Steps}
+\centering
+\includegraphics[width=.9\textwidth,height=5.5cm,keepaspectratio]{figures/mnist_mmd_steps.png}\slidecaption{MMD$^2$ by the number of sampling steps.}
+\note{The distance falls from 1.148 at 0 steps to 0.126 at 50 steps and is flat within noise after about 20 to 30 steps (0.158 at 20, 0.133 at 30, 0.142 at 100). Fine-tuning in this line used 100 steps.}
+\end{frame}
+
+\begin{frame}{Backup: ImageNet64, GRPO Pilot With a Discriminator Reward}
+\centering
+\small
+\begin{tabular}{lccc}
+\toprule
+ & Base model & After 100 iterations & Best during training \\
+\midrule
+Mean reward & $-12.45$ & $-9.61$ & $-9.25$ at iteration 90 \\
+Frechet distance & 1143.6 & 1105.9 & 1094.9 at iteration 90 \\
+Sharpness & 0.109 & 0.111 & \\
+\bottomrule
+\end{tabular}
+\slidecaption{512 generated images, Euler--Maruyama sampler for training and evaluation.}
+\note{The reward rose by 2.8 logits over 100 iterations while the images kept their sharpness and their classes. Old evaluation protocol: 512 against all 10000 validation images, so the Frechet distance is not comparable with the 1024 against 1024 tables.}
+\end{frame}
+
+\begin{frame}{Backup: ImageNet64, Training Curves of the DINOv2 Heads}
+\centering
+\includegraphics[width=.9\textwidth,height=5.5cm,keepaspectratio]{figures/imagenet_discriminator_bce.png}\slidecaption{Validation BCE: 10000 held-out real images against 4000 held-out fakes of the base model.}
+\note{The head on DDIM fakes is the reward of the Adjoint Matching run.}
+\end{frame}
+
+\begin{frame}{Backup: Planned Comparison on ImageNet64}
+\centering
+\small
+\begin{tabular}{>{\raggedright\arraybackslash}p{1.8cm}>{\raggedright\arraybackslash}p{5.0cm}>{\raggedright\arraybackslash}p{4.8cm}}
+\toprule
+Arm & Reward & Question \\
+\midrule
+AM & trained head & baseline, KL to the base inside the objective \\
+AM & same-class MMD in DINOv2-B features & reward on the data without a discriminator \\
+GRPO A & class reward: Gaussian G1 or EVA-02 classifier & what a class reward does alone \\
+GRPO B & class reward plus same-class MMD & does the distribution term repair the class reward \\
+GRPO C & class reward plus transition KL & is the regularizer needed \\
+\bottomrule
+\end{tabular}
+\slidecaption{One card, batch 72, 1000 steps per arm.}
+\note{Not launched yet, except the first two whose code and configs are prepared.}
+\end{frame}
+
+\end{document}
+
+\end{document}
