@@ -24,7 +24,7 @@
 \author{}
 \date{December 2026}
 
-\author[K. Kostikov \quad A. Mitin \quad Lushnikov V.]{Konstantin Kostikov \quad A. Mitin \quad Lushnikov V.}
+\author[K. Kostikov \quad V. Lushnikov \quad A. Mitin  \quad S. Kholkin]{Konstantin Kostikov \quad V. Lushnikov \quad A. Mitin \quad  S. Kholkin}
 % The theme drops the title from the footer when the author line is long, so the three boxes get fixed widths
 \setbeamertemplate{footline}{%
   \hbox{%
@@ -413,6 +413,63 @@ H3 & Preliminary: the same rewards run under both GRPO and AM on this MNIST task
 \bottomrule
 \end{tabular}
 \slidecaption{One seed. No clean supervised baseline and no class-plus-MMD arm in this series. GRPO and AM do not have the same compute budget.}
+\end{frame}
+
+\begin{frame}{ImageNet64: Setup}
+\centering
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{@{}l p{9.8cm}@{}}
+\toprule
+Pretrained model & U-ViT-M/4\\
+Classifier & EVA-02-Base \\
+Discriminator & DINOv2 ViT-B/14 \\
+Data & One class, wallaby: 1\,000 train and 300 holdout images \\
+Evaluation & Wallaby recognition by EVA-02-Large, Frechet distance and MMD$^2$ in DINOv2 features \\
+\bottomrule
+\end{tabular}
+\note{Pretrained model: U-ViT-M/4 of Bao et al. (arXiv:2209.12152), the official checkpoint imagenet64_uvit_mid.pth with patch size 4, 16 blocks and width 768. Classifier of the class reward: EVA-02-Base, timm eva02_base_patch14_448.mim_in22k_ft_in1k with 87 million parameters, it names 93.7 percent of the real train and 95.3 percent of the holdout wallaby. Discriminator: the class conditional head of stage 1 on the CLS token of DINOv2 ViT-B/14, a linear layer of width 512 with class embeddings, 907 241 parameters, trained with the logistic loss on real train images of every class against the fakes of the base model (Adam 1e-4, batch 512, 1000 steps) and then frozen. On 300 real holdout wallaby against 512 fakes of the base model its balanced accuracy is 0.980, the mean logit is $+9.54$ for real and $-9.84$ for fake. The MMD reward lives in the same DINOv2 features of unit length. Evaluation classifier: EVA-02-Large, timm eva02_large_patch14_448.mim_in22k_ft_in1k, a different network from the reward classifier, 97.2 percent on the train and 98.3 percent on the holdout wallaby. Data: the published wallaby set of ImageNet64, class 104. Training in both series: AdamW at 1e-5, weight decay 0, gradient clip 1, 64 trajectories of 100 sampling steps per iteration, 512 examples per update, the KL to the base model with weight 0.1, 500 iterations configured. GRPO makes two optimizer updates per iteration in groups of 16 with clip 0.1, AM and SFT make one. Evaluation on 512 fixed noises, every 20 iterations in the GRPO series and every 50 in the AM series. The AM series also reports the FID in Inception features.}
+\end{frame}
+
+\begin{frame}{ImageNet64: GRPO Metrics}
+\centering
+\includegraphics[width=\textwidth,height=5.1cm,keepaspectratio]{figures/imagenet_grpo_metrics.pdf}
+\note{The horizontal axis counts optimizer updates. GRPO uses two updates per training iteration, while SFT uses one. Class plus MMD combines both rewards. There is no pure GRPO MMD run in these logs. The recognition curve is an evaluation metric, not the logged training reward.}
+\end{frame}
+
+\begin{frame}{ImageNet64: GRPO Training Rewards}
+\centering
+\includegraphics[width=\textwidth,height=5.8cm,keepaspectratio]{figures/imagenet_grpo_training_rewards.png}
+\note{Shown are logged reward means per batch of 64 images and a 10-iteration moving average. Each curve ends at its recorded training iteration. These raw reward scales are different from the normalized Adjoint Matching plot and should not be compared numerically across slides.}
+\end{frame}
+
+\begin{frame}{ImageNet64: GRPO Samples}
+\centering
+\includegraphics[width=\textwidth,height=6.2cm,keepaspectratio]{figures/imagenet_grpo_samples_180.png}
+\note{The supplied grid compares the pretrained model, GRPO reward variants, and SFT at training iteration 180. The column labels identify sample indices. This is a checkpoint view, not a final result for runs that continued beyond iteration 180.}
+\end{frame}
+
+\begin{frame}{ImageNet64: Adjoint Matching Metrics}
+\centering
+\includegraphics[width=\textwidth,height=5.1cm,keepaspectratio]{figures/imagenet_am_metrics.pdf}
+\note{AM MMD has saved evaluations through 150 of 500 configured updates. AM Class and AM Discriminator have saved evaluations through 200 of 500. Both SFT variants completed 200 of 200 configured updates. The incomplete AM runs are shown as progress, not finished outcomes.}
+\end{frame}
+
+\begin{frame}{ImageNet64: Adjoint Matching Training Rewards}
+\centering
+\includegraphics[width=\textwidth,height=5.8cm,keepaspectratio]{figures/imagenet_am_training_rewards.png}
+\note{The supplied curves show changes in training reward divided by the base-model standard deviation, plotted against optimizer updates. The faint curves are unsmoothed and the thick curves are smoothed. The MMD curve ends at its last logged update, while the other two continue to 200. This normalization differs from the GRPO reward plot.}
+\end{frame}
+
+\begin{frame}{ImageNet64: Adjoint Matching Samples}
+\centering
+\includegraphics[width=.98\textwidth,height=6.2cm,keepaspectratio]{figures/wallaby_generations.png}
+\note{U-ViT M/4, wallaby class, 100 sampling steps, seed 0. Each column uses the same initial noise across methods. The image shows the base model, Adjoint Matching with MMD, frozen discriminator, and class rewards, and SFT. All method rows use their iteration 150 checkpoints, the latest shared checkpoint.}
+\end{frame}
+
+\begin{frame}{ImageNet64: GRPO and Adjoint Matching}
+\centering
+\includegraphics[width=\textwidth,height=5.1cm,keepaspectratio]{figures/imagenet_am_grpo_comparison.pdf}
+\note{AM MMD is compared with GRPO Class plus MMD, which also has a class reward. GRPO uses two optimizer updates per training iteration and AM uses one. The two studies also differ in their real image reference pools and baseline values. No causal ranking follows from these overlays.}
 \end{frame}
 
 \begin{frame}{References}
