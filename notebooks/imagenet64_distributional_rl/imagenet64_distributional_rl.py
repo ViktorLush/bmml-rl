@@ -53,6 +53,8 @@ class Config:
     dinov2_repo: str = "inputs/dinov2"
     dinov2_weights: str = "inputs/dinov2_vitb14_pretrain.pth"
     discriminator_head: str = "inputs/discriminator_dino_r1_step_1000.pt"
+    # The canonical set of the project: its val images are the real reference for random classes
+    canonical_root: str = "inputs/canonical_real"
     classifier: str = "eva02_base_patch14_448.mim_in22k_ft_in1k"
     evaluator_classifier: str = "eva02_large_patch14_448.mim_in22k_ft_in1k"
     output_root: str = "results"
@@ -81,9 +83,9 @@ class Config:
     category_smoothing: float = 0.01
     mmd_bandwidths: tuple = ()
     eval_size: int = 512
-    eval_every: int = 20
+    eval_every: int = 50
     eval_seed: int = 81023
-    save_every: int = 5
+    save_every: int = 50
     max_microbatch: int = 64
     memory_fraction: float = 0.80
     initial_eta_minutes: tuple = (120, 360)
@@ -187,6 +189,8 @@ def chunks(length, size):
 # uint8 CHW и `manifests/real_<split>_manifest.jsonl`. При загрузке хеш пикселей каждого изображения
 # сверяется с манифестом. Файл разбивки называет каждое train-изображение набора ровно один раз:
 # 1 000 попадают в train (реальная сторона наград), 300 в holdout (реальная сторона оценки).
+# Все 1 350 реальных изображений класса (1 300 train и 50 val) остаются для эталона Fréchet-расстояний.
+# Канонический набор проекта даёт реальные val-изображения случайных классов для второй пары расстояний.
 # U-ViT заморожен как исходная модель, в каждой ветке обучается её копия.
 
 # %%
@@ -214,11 +218,29 @@ def read_split(root, split, target_class):
     return pixels, [row["source_filename"] for row in rows]
 
 
+def read_canonical_split(root, split):
+    """Images and class ids of one split of the canonical set of the project, uint8, kept on the processor."""
+    root = Path(root)
+    cache = root / "uint8_cache" / split
+    metadata = json.loads((cache / "metadata.json").read_text())
+    shards = sorted(cache.glob("shard_*.npy"))
+    pixels = np.concatenate([np.load(path) for path in shards])
+    rows = [json.loads(line) for line in (root / "manifests" / f"real_{split}_manifest.jsonl").open()]
+    if pixels.dtype != np.uint8 or len(pixels) != int(metadata["count"]) or len(rows) != len(pixels):
+        raise ValueError(f"The shards and the manifest of the {split} split of the canonical set disagree")
+    return torch.from_numpy(pixels), torch.tensor([row["class_id"] for row in rows], dtype=torch.long)
+
+
+def to_images(pixels):
+    """uint8 pixels to the [-1, 1] range of the sampler."""
+    return pixels.float().div(127.5).sub(1)
+
+
 def load_inputs(cfg, device):
     base = frozen_networks.load_uvit(cfg.uvit_repo, cfg.checkpoint, device)
     root = Path(cfg.data_root)
     pixels, names = read_split(root, "train", cfg.target_class)
-    val_count = len(read_split(root, "val", cfg.target_class)[1])
+    val_pixels, val_names = read_split(root, "val", cfg.target_class)
     split = json.loads(Path(cfg.split_file).read_text())
     train_names, holdout_names = list(split["train"]), list(split["holdout"])
     if sorted(train_names + holdout_names) != sorted(names):
@@ -227,7 +249,7 @@ def load_inputs(cfg, device):
     def tensors(selected):
         position = {name: index for index, name in enumerate(names)}
         chosen = [position[name] for name in selected]
-        x = torch.from_numpy(pixels[chosen].copy()).float().div_(127.5).sub_(1)
+        x = to_images(torch.from_numpy(pixels[chosen].copy()))
         y = torch.full((len(chosen),), cfg.target_class, dtype=torch.long)
         return x.to(device), y.to(device)
 
@@ -240,7 +262,8 @@ def load_inputs(cfg, device):
         "train_manifest_sha256": file_hash(root / "manifests" / "real_train_manifest.jsonl"),
         "val_manifest_sha256": file_hash(root / "manifests" / "real_val_manifest.jsonl"),
         "split_file_sha256": file_hash(cfg.split_file),
-        "class_set_train_count": len(names), "class_set_val_count": val_count,
+        "canonical_val_manifest_sha256": file_hash(Path(cfg.canonical_root) / "manifests" / "real_val_manifest.jsonl"),
+        "class_set_train_count": len(names), "class_set_val_count": len(val_names),
         "train_names": train_names, "reward_holdout_names": holdout_names,
         "target_train_count": len(train_x), "target_holdout_count": len(holdout_x),
         "source_train_test_leakage": True
@@ -251,7 +274,9 @@ def load_inputs(cfg, device):
         "train_x": train_x, "train_y": train_y,
         "holdout_x": holdout_x, "holdout_y": holdout_y,
         "target_x": train_x, "target_y": train_y,
-        "target_holdout_x": holdout_x, "target_holdout_y": holdout_y
+        "target_holdout_x": holdout_x, "target_holdout_y": holdout_y,
+        # Every real image of the class, train and val, for the Frechet references of the evaluation
+        "real_pixels": torch.from_numpy(np.concatenate([pixels, val_pixels]))
     }, provenance
 
 
@@ -274,7 +299,12 @@ def reward_values(reward, images, labels=None):
 
 
 def epsilon_prediction(net, x, t, labels=None):
-    """The noise the U-ViT predicts, with the class labels of the images when they are given."""
+    """The noise the U-ViT predicts for the images at the timesteps `t`, with the class labels when they are given.
+
+    The U-ViT takes one timestep per image, a single timestep is repeated over the images."""
+    t = t.reshape(-1)
+    if len(t) == 1:
+        t = t.expand(len(x))
     if labels is None:
         return net(x, t, y=None).float()
     return net(x, t, y=labels).float()
@@ -909,18 +939,94 @@ def nearest_distance(query, reference, microbatch=128):
                       for part in chunks(len(query), microbatch)]).mean()
 
 
+def random_classes(count, seed=7401):
+    """A fixed random subset of the ImageNet classes, for the evaluation of the policy on classes other than the target."""
+    return torch.randperm(1000, generator=torch.Generator().manual_seed(seed))[:count]
+
+
+def one_per_class(labels, wanted, seed, taken=()):
+    """Rows of one image per wanted class, the same for every run with this seed, none of them in `taken`."""
+    generator = torch.Generator().manual_seed(seed)
+    used, rows = set(taken), []
+    for label in wanted.tolist():
+        free = [row for row in labels.eq(label).nonzero().flatten().tolist() if row not in used]
+        if not free:
+            raise ValueError(f"Class {label} has no image of that split left")
+        rows.append(free[int(torch.randint(len(free), (1,), generator=generator))])
+        used.add(rows[-1])
+    return rows
+
+
 @torch.no_grad()
-def evaluate(net, base, sampler, evaluator, data, cfg, microbatch, folder, iteration, updates):
+def pairwise_distance(z):
+    """Mean distance between two different images of a sample in a feature space, the diversity of the sample."""
+    distances = torch.cdist(z, z)
+    return float((distances.sum() - distances.diagonal().sum()) / (len(z) * (len(z) - 1)))
+
+
+class References:
+    """The real samples of the distances of the evaluation and their floors, prepared once.
+
+    `wallaby` and `wallaby_second` are disjoint samples of real images of the target class, drawn from every image
+    of the class set (train and val): the Frechet distances of the generated images of the class go to the first,
+    the distance between the two samples is the floor, what two genuine samples give. `classes` is a fixed random
+    subset of the ImageNet classes, `others` and `others_second` are one held out image of the canonical val split
+    per class, they serve the generated images of those classes in the same way."""
+
+    def __init__(self, cfg, data, evaluator, inception, device):
+        count = cfg.eval_size
+        order = torch.randperm(len(data["real_pixels"]), generator=torch.Generator().manual_seed(20261211))
+        if len(order) < 2 * count:
+            raise ValueError("The class set holds too few real images for the reference and its floor")
+        self.wallaby = to_images(data["real_pixels"][order[:count]]).to(device)
+        self.wallaby_second = to_images(data["real_pixels"][order[count:2 * count]]).to(device)
+        self.classes = random_classes(count).to(device)
+        val_pixels, val_labels = read_canonical_split(cfg.canonical_root, "val")
+        first = one_per_class(val_labels, self.classes, 0)
+        second = one_per_class(val_labels, self.classes, 1, taken=first)
+        self.others = to_images(val_pixels[first]).to(device)
+        self.others_second = to_images(val_pixels[second]).to(device)
+        microbatch = cfg.feature_microbatch
+        with torch.no_grad():
+            features = encode_batch(evaluator.encoder, self.wallaby, microbatch)
+            second_features = encode_batch(evaluator.encoder, self.wallaby_second, microbatch)
+            other_features = encode_batch(evaluator.encoder, self.others, microbatch)
+            other_second_features = encode_batch(evaluator.encoder, self.others_second, microbatch)
+            scored = encode_batch(inception, self.wallaby, microbatch)
+            second_scored = encode_batch(inception, self.wallaby_second, microbatch)
+            other_scored = encode_batch(inception, self.others, microbatch)
+            other_second_scored = encode_batch(inception, self.others_second, microbatch)
+            # What two genuine samples of the class give for the diversity
+            self.diversity_real = [pairwise_distance(evaluator(self.wallaby)), pairwise_distance(evaluator(self.wallaby_second))]
+        self.floors = {
+            "wallaby_fd_floor": frozen_networks.frechet(second_features, features),
+            "wallaby_fid_floor": frozen_networks.frechet(second_scored, scored),
+            "random_classes_fd_floor": frozen_networks.frechet(other_second_features, other_features),
+            "random_classes_fid_floor": frozen_networks.frechet(other_second_scored, other_scored),
+        }
+        # The second samples served the floors, the first ones stay for the distances of the generated images
+        self.wallaby_features, self.wallaby_inception = features, scored
+        self.others_features, self.others_inception = other_features, other_scored
+        del self.wallaby_second, self.others_second
+
+
+@torch.no_grad()
+def evaluate(net, base, sampler, evaluator, inception, data, cfg, references, microbatch, folder, iteration, updates):
     started = time.perf_counter()
     with isolated_rng(cfg.eval_seed):
         requested = condition_labels(cfg, cfg.eval_size, sampler.device)
         images = sampler.sample(net, base, cfg.eval_size, microbatch, labels=requested)
+    with isolated_rng(cfg.eval_seed + 1):
+        # The policy on random classes, with fixed classes and fixed initial noise
+        others = sampler.sample(net, base, len(references.classes), microbatch, labels=references.classes)
     z = encode_batch(evaluator, images, microbatch)
     target = encode_batch(evaluator, data["target_holdout_x"], microbatch)
     train = encode_batch(evaluator, data["target_x"], microbatch)
     mmd_target = mmd_evaluation_reference(target)
     probabilities = torch.cat([evaluator.logits(images[part]).softmax(1)
                                for part in chunks(len(images), microbatch)])
+    other_probabilities = torch.cat([evaluator.logits(others[part]).softmax(1)
+                                     for part in chunks(len(others), microbatch)])
     labels = probabilities.argmax(1)
     mean_probabilities = probabilities.mean(0)
     # Every image was asked for the target class, the share is its rate under the evaluator
@@ -928,6 +1034,10 @@ def evaluate(net, base, sampler, evaluator, data, cfg, microbatch, folder, itera
     within_class_variance = None
     if selected.sum() >= 2:
         within_class_variance = float(z[selected].var(0, unbiased=False).sum())
+    # Generated images go to the uint8 grid of the real data before the encoders of the distances
+    scored = frozen_networks.quantize_like_training(images)
+    other_scored = frozen_networks.quantize_like_training(others)
+    encoder_microbatch = cfg.feature_microbatch
     report = {
         "iteration": iteration, "optimizer_updates": updates, "sample_count": len(images),
         "eval_seed": cfg.eval_seed, "sampler_steps": cfg.sampler_steps,
@@ -943,6 +1053,22 @@ def evaluate(net, base, sampler, evaluator, data, cfg, microbatch, folder, itera
         "target_class_feature_variance_trace": within_class_variance,
         "nearest_train_feature_distance": float(nearest_distance(z, train)),
         "nearest_holdout_feature_distance": float(nearest_distance(z, target)),
+        # The diversity of the generated images of the class in the unit features of DINOv2
+        "diversity": pairwise_distance(z),
+        # Frechet distances on samples of one size: 512 generated against 512 real images
+        "wallaby_fd": frozen_networks.frechet(encode_batch(evaluator.encoder, scored, encoder_microbatch),
+                                              references.wallaby_features),
+        "wallaby_fid": frozen_networks.frechet(encode_batch(inception, scored, encoder_microbatch),
+                                               references.wallaby_inception),
+        "random_classes_fd": frozen_networks.frechet(encode_batch(evaluator.encoder, other_scored, encoder_microbatch),
+                                                     references.others_features),
+        "random_classes_fid": frozen_networks.frechet(encode_batch(inception, other_scored, encoder_microbatch),
+                                                      references.others_inception),
+        "random_classes_class_rate": float((other_probabilities.argmax(1) == references.classes).float().mean()),
+        "random_classes_count": len(references.classes),
+        # The same distances between two genuine samples, and the diversity of two genuine samples
+        **references.floors,
+        "diversity_real": references.diversity_real,
         "reward_holdout_is_independent_of_pretraining": False
     }
     synchronize(sampler.device)
@@ -951,11 +1077,12 @@ def evaluate(net, base, sampler, evaluator, data, cfg, microbatch, folder, itera
     stem = f"eval_{iteration:05d}"
     save_image_grid(images, folder / f"{stem}.png")
     atomic_torch(folder / f"{stem}_samples.pt", images.cpu())
+    atomic_torch(folder / f"{stem}_random_classes.pt", others.cpu())
     # Include metrics, image export and serialization in the evaluation cost.
     report["seconds"] = time.perf_counter() - started
     atomic_json(folder / f"{stem}.json", report)
-    print({key: report[key] for key in ["iteration", "optimizer_updates", "gaussian_feature_kl",
-                                      "mmd2_unbiased", "target_class_rate"]})
+    print({key: report[key] for key in ["iteration", "optimizer_updates", "target_class_rate", "diversity",
+                                      "wallaby_fd", "wallaby_fid", "random_classes_fd", "random_classes_fid"]})
     return report
 
 
@@ -1039,7 +1166,30 @@ def profile_policy(net, base, sampler, reward, data, cfg, method, sampling_micro
     return result
 
 
-def run_method(method, seed, base, sampler, features, evaluator, discriminator,
+# %% [markdown]
+# ## Расстояния до реальных изображений, diversity и реворд
+#
+# Каждые `eval_every` итераций (и на исходной модели) генерируются две фиксированные выборки по `eval_size`
+# картинок: класс wallaby и случайные классы, по одному изображению на класс, классы и начальный шум фиксированы.
+#
+# * `wallaby_fd` и `wallaby_fid`: Fréchet-расстояния сгенерированных wallaby до реальных wallaby, в CLS-признаках
+#   DINOv2 ViT-B/14 (FD) и в pool-3 признаках Inception-v3 (FID). Реальный эталон — фиксированная выборка из всех
+#   реальных изображений класса.
+# * `random_classes_fd` и `random_classes_fid`: то же для сгенерированных изображений случайных классов до одного
+#   реального val-изображения каждого класса из канонического набора.
+# * `_floor`: те же расстояния между двумя непересекающимися реальными выборками того же размера, то есть то,
+#   что дают две настоящие выборки.
+# * `diversity`: среднее попарное расстояние между сгенерированными wallaby в единичных признаках DINOv2,
+#   `diversity_real` — то же для двух реальных выборок.
+# * `reward_mean` и `reward_std` пишутся каждую итерацию: награда картинок rollout в единицах обновления,
+#   `reward_mean_raw` и `reward_std_raw` — в собственных единицах награды (логарифм вероятности класса, логит
+#   дискриминатора или первая вариация MMD).
+#
+# Сгенерированные изображения перед кодировщиками округляются на uint8-сетку реальных данных, как в прежних
+# прогонах. Все сгенерированные изображения каждой оценки сохраняются.
+
+
+def run_method(method, seed, base, sampler, features, evaluator, discriminator, inception, references,
                data, cfg, root, base_statistics, calibration, sampling_microbatch):
     folder = root / f"{method}_seed{seed}"
     folder.mkdir(exist_ok=True)
@@ -1137,6 +1287,9 @@ def run_method(method, seed, base, sampler, features, evaluator, discriminator,
                 update = grpo_update if method.startswith("grpo") else am_update
                 row = update(net, base, sampler, rollout, reward, optimizer, cfg, microbatch)
                 del rollout
+                # The reward of the rollout in its own units, next to the scaled one the update uses
+                row.update({"reward_mean_raw": row["reward_mean"] * reward.scale,
+                            "reward_std_raw": row["reward_std"] * reward.scale})
             synchronize(sampler.device)
             completed = iteration
             updates += row.pop("optimizer_updates")
@@ -1147,7 +1300,7 @@ def run_method(method, seed, base, sampler, features, evaluator, discriminator,
                         if sampler.device.type == "cuda" else None})
             history.append(row)
             if iteration % cfg.eval_every == 0 or iteration == cfg.iterations:
-                evaluations.append(evaluate(net, base, sampler, evaluator, data, cfg,
+                evaluations.append(evaluate(net, base, sampler, evaluator, inception, data, cfg, references,
                                             sampling_microbatch, folder, iteration, updates))
             if iteration % cfg.save_every == 0 or iteration == cfg.iterations:
                 save_checkpoint()
@@ -1166,7 +1319,7 @@ def run_method(method, seed, base, sampler, features, evaluator, discriminator,
                 print_eta(f"{folder.name}, обучение, оставшиеся оценки и экспорт",
                           remaining * mean_step + math.ceil(remaining / cfg.eval_every) * eval_seconds + 60)
         if not evaluations or evaluations[-1]["iteration"] != cfg.iterations:
-            evaluations.append(evaluate(net, base, sampler, evaluator, data, cfg,
+            evaluations.append(evaluate(net, base, sampler, evaluator, inception, data, cfg, references,
                                         sampling_microbatch, folder, completed, updates))
         atomic_torch(folder / "uvit.pt", net.state_dict())
         atomic_json(folder / "sampler_manifest.json", {
@@ -1226,7 +1379,7 @@ def run_method(method, seed, base, sampler, features, evaluator, discriminator,
 def plot_results(root, reports):
     import matplotlib.pyplot as plt
     fig, axes = plt.subplots(1, 3, figsize=(15, 4))
-    keys = ["gaussian_feature_kl", "mmd2_unbiased", "target_class_rate"]
+    keys = ["wallaby_fd", "wallaby_fid", "target_class_rate"]
     for report in reports:
         if not report.get("complete"):
             continue
@@ -1278,6 +1431,9 @@ def run_suite(cfg):
     features = Backbone(cfg.dinov2_repo, cfg.dinov2_weights, cfg.classifier, cfg.feature_microbatch).to(device)
     evaluator = Backbone(cfg.dinov2_repo, cfg.dinov2_weights, cfg.evaluator_classifier,
                          cfg.feature_microbatch).to(device)
+    inception = freeze(frozen_networks.InceptionFeatures()).to(device)
+    references = References(cfg, data, evaluator, inception, device)
+    print(json.dumps({"floors": references.floors, "diversity_real": references.diversity_real}))
     with torch.no_grad():
         # The width of the kernel of MMD: the median distance between two real train images of the class
         if not cfg.mmd_bandwidths:
@@ -1297,7 +1453,8 @@ def run_suite(cfg):
     }
     check_manifest(root / "manifest.json", {"config": objective_config(cfg), "provenance": provenance,
                                            "scheduler": scheduler_config, "environment": environment,
-                                           "frozen_networks": networks})
+                                           "frozen_networks": networks, "floors": references.floors,
+                                           "diversity_real": references.diversity_real})
     atomic_json(root / "suite_status.json", {"complete": False, "status": "preparing",
                                              "selected_methods": cfg.runs, "seeds": cfg.seeds})
     aux = root / "auxiliary"
@@ -1320,8 +1477,8 @@ def run_suite(cfg):
     if baseline_path.exists():
         baseline = json.loads(baseline_path.read_text())
     else:
-        baseline = evaluate(base, base, sampler, evaluator, data, cfg, sampling_microbatch,
-                            root / "base", 0, 0)
+        baseline = evaluate(base, base, sampler, evaluator, inception, data, cfg, references,
+                            sampling_microbatch, root / "base", 0, 0)
     discriminator, discriminator_report = None, None
     if {"grpo_disc", "am_disc"} & set(cfg.runs):
         discriminator, discriminator_report = load_discriminator(cfg, features, device)
@@ -1333,7 +1490,7 @@ def run_suite(cfg):
         del fresh_fake
     preparation = {
         "current_invocation_seconds": time.perf_counter() - started,
-        "frozen_networks": networks, "discriminator": discriminator_report,
+        "frozen_networks": networks, "floors": references.floors, "discriminator": discriminator_report,
         "sampling_profile": sampling_profile,
         "source_pretraining": {"checkpoint": Path(cfg.checkpoint).name,
                                "sha256": provenance["source_checkpoint_sha256"],
@@ -1354,8 +1511,8 @@ def run_suite(cfg):
     reports = []
     for method in cfg.runs:
         for seed in cfg.seeds:
-            report = run_method(method, seed, base, sampler, features, evaluator, discriminator,
-                                data, cfg, root, base_statistics, calibration, sampling_microbatch)
+            report = run_method(method, seed, base, sampler, features, evaluator, discriminator, inception,
+                                references, data, cfg, root, base_statistics, calibration, sampling_microbatch)
             reports.append(report)
             atomic_json(root / "suite_status.json", {
                 "complete": False, "status": "running",
@@ -1369,6 +1526,7 @@ def run_suite(cfg):
     plot_results(root, reports)
     summary = {
         "complete": True, "status": "complete", "config": asdict(cfg), "baseline": baseline,
+        "floors": references.floors,
         "preparation_report": str(aux / f"preparation_{stamp}.json"),
         "current_invocation_seconds": time.perf_counter() - started,
         "comparability": {

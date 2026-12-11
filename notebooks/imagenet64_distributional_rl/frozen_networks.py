@@ -3,7 +3,8 @@
 The blocks are verbatim copies of the package of the project (`imagenet64_rl`), so that the notebook runs from
 this folder alone: the U-ViT-M/4 behind its checkpoint, the CLS features of the official DINOv2 ViT-B/14, the
 projection head of Discriminator-Guided RL with its saved weights of stage 1, a ready ImageNet classifier of
-`timm`, and the unit features with the median kernel width of the class conditional MMD. The functions put the
+`timm`, the unit features with the median kernel width of the class conditional MMD, and the Inception features
+with the Frechet distance of the FID of the project. The functions put the
 repository of U-ViT (`libs.uvit`) or of dinov2 (`dinov2.hub.backbones`) on the path and read the weights from
 the files they are given. Every network is frozen, the forward passes keep the graph to the image.
 """
@@ -76,6 +77,44 @@ def median_bandwidth(real, classes=200):
         pairs = torch.triu(torch.ones(len(features), len(features), dtype=torch.bool, device=features.device), 1)
         distances.append(torch.cdist(features, features)[pairs])
     return float(torch.cat(distances).median())
+
+
+def quantize_like_training(images):
+    """Apply the fake cache's uint8 image grid before D scoring."""
+    pixels = images.float().clamp(-1, 1).add(1).mul(127.5).round().clamp(0, 255)
+    return pixels.div(127.5).sub(1)
+
+
+class InceptionFeatures(nn.Module):
+    """Pool 3 features of the Inception-v3 network of the FID literature, the weights ported by `pytorch-fid`."""
+
+    FILENAME = "pt_inception-2015-12-05-6726825d.pth"
+
+    def __init__(self):
+        super().__init__()
+        from pytorch_fid.inception import InceptionV3
+        # The defaults of pytorch-fid resize to 299 x 299 and scale [0, 1] to [-1, 1]
+        self.net = InceptionV3([InceptionV3.BLOCK_INDEX_BY_DIM[2048]]).eval().requires_grad_(False)
+
+    @property
+    def weights(self):
+        """Where torch hub keeps the weights, common to every run with one TORCH_HOME."""
+        return Path(torch.hub.get_dir()) / "checkpoints" / self.FILENAME
+
+    @torch.no_grad()
+    def forward(self, images):
+        return self.net((images.float().clamp(-1, 1) + 1) / 2)[0].flatten(1)
+
+
+def frechet(left, right):
+    """Frechet distance between two samples of feature vectors, computed in float64."""
+    left, right = left.double(), right.double()
+    mean_gap = (left.mean(0) - right.mean(0)).square().sum()
+    left_cov, right_cov = torch.cov(left.T), torch.cov(right.T)
+    values, vectors = torch.linalg.eigh(left_cov)
+    root = (vectors * values.clamp_min(0).sqrt()) @ vectors.T
+    trace = torch.linalg.eigvalsh(root @ right_cov @ root).clamp_min(0).sqrt().sum()
+    return float(mean_gap + left_cov.trace() + right_cov.trace() - 2 * trace)
 
 
 class ProjectionDiscriminator(nn.Module):

@@ -84,19 +84,29 @@ def toy_discriminator(dimension=6):
 
 
 @pytest.fixture
-def setup():
+def setup(tmp_path):
     rl.seed_all(5)
+    canonical = tmp_path / "canonical_real"
+    write_canonical_val(canonical, [int(name) for name in rl.random_classes(8) for _ in range(2)])
     cfg = rl.Config(target_class=TARGET, rollout_size=4, group_size=2, sampler_steps=4, training_times=3,
                     stats_size=8, eval_size=8, iterations=2, eval_every=1, save_every=1, max_microbatch=4,
-                    feature_microbatch=3, mmd_bandwidths=(0.5,))
+                    feature_microbatch=3, mmd_bandwidths=(0.5,), canonical_root=str(canonical))
     device = torch.device("cpu")
     base = rl.freeze(TinyUViT())
     sampler = rl.DDPMSampler(VP, cfg.sampler_steps, device)
     images = torch.randn(24, *SHAPE).clamp(-1, 1)
     labels = torch.full((24,), TARGET, dtype=torch.long)
     data = {"target_x": images[:12], "target_y": labels[:12], "target_holdout_x": images[12:], "target_holdout_y": labels[12:],
-            "train_x": images[:12], "train_y": labels[:12], "holdout_x": images[12:], "holdout_y": labels[12:]}
+            "train_x": images[:12], "train_y": labels[:12], "holdout_x": images[12:], "holdout_y": labels[12:],
+            "real_pixels": torch.randint(0, 256, (16, *SHAPE), dtype=torch.uint8)}
     return cfg, base, sampler, rl.freeze(ToyBackbone()), rl.freeze(ToyBackbone(seed=1)), data
+
+
+def toy_references(cfg, data, evaluator):
+    """Inception behind a fixed projection and the real samples of the distances, on the toy data of a test."""
+    inception = rl.freeze(ToyEncoder(5, 11))
+    return inception, rl.References(cfg, data, evaluator, inception, torch.device("cpu"))
+
 
 
 def test_grid_and_transitions_follow_the_ddim_step_with_eta_one(setup):
@@ -346,24 +356,31 @@ def test_batch_means_matches_the_single_state_transitions(setup):
         torch.testing.assert_close(actual_std[index].flatten(), std.flatten())
 
 
-def test_evaluation_reports_the_target_share_and_the_distances(setup, tmp_path):
+def test_evaluation_reports_the_target_share_the_distances_and_the_diversity(setup, tmp_path):
     cfg, base, sampler, features, evaluator, data = setup
-    report = rl.evaluate(base, base, sampler, evaluator, data, cfg, 4, tmp_path, 0, 0)
+    inception, references = toy_references(cfg, data, evaluator)
+    report = rl.evaluate(base, base, sampler, evaluator, inception, data, cfg, references, 4, tmp_path, 0, 0)
     assert 0 <= report["target_class_rate"] <= 1 and 0 <= report["conditioning_accuracy"] <= 1
     assert report["target_class_rate"] == report["conditioning_accuracy"]
     assert report["sample_count"] == cfg.eval_size and report["mmd_generated_count"] == cfg.eval_size
     assert report["mmd_reference_count"] == 12 and report["mmd_reference_seed"] == 20261204
     for key in ["gaussian_feature_kl", "mmd2_unbiased", "mean_target_probability", "mean_classifier_confidence",
-                "feature_variance_trace", "nearest_train_feature_distance", "nearest_holdout_feature_distance"]:
+                "feature_variance_trace", "nearest_train_feature_distance", "nearest_holdout_feature_distance",
+                "diversity", "wallaby_fd", "wallaby_fid", "random_classes_fd", "random_classes_fid",
+                "wallaby_fd_floor", "wallaby_fid_floor", "random_classes_fd_floor", "random_classes_fid_floor"]:
         assert np.isfinite(report[key]), key
-    # The trace is absent when fewer than two generated images are of the target class
-    assert report["target_class_feature_variance_trace"] is None or np.isfinite(report["target_class_feature_variance_trace"])
+    distances = [report[key] for key in report if key.endswith("_fd") or key.endswith("_fid")]
+    assert len(distances) == 4 and min(distances) >= 0 and report["diversity"] > 0
+    assert report["random_classes_count"] == cfg.eval_size and 0 <= report["random_classes_class_rate"] <= 1
+    assert len(report["diversity_real"]) == 2
     assert (tmp_path / "eval_00000.png").exists() and (tmp_path / "eval_00000.json").exists()
     assert torch.load(tmp_path / "eval_00000_samples.pt", weights_only=True).shape == (cfg.eval_size, *SHAPE)
+    assert torch.load(tmp_path / "eval_00000_random_classes.pt", weights_only=True).shape == (cfg.eval_size, *SHAPE)
     # The share is that of the target class: with another class the evaluator gives another number
     cfg.target_class = 8
-    other = rl.evaluate(base, base, sampler, evaluator, data, cfg, 4, tmp_path, 1, 0)
+    other = rl.evaluate(base, base, sampler, evaluator, inception, data, cfg, references, 4, tmp_path, 1, 0)
     assert 0 <= other["target_class_rate"] <= 1
+    assert torch.load(tmp_path / "eval_00001_random_classes.pt", weights_only=True).shape == (cfg.eval_size, *SHAPE)
 
 
 def test_protocol_change_is_rejected(tmp_path):
@@ -409,7 +426,10 @@ def class_set(tmp_path, monkeypatch):
     checkpoint = tmp_path / "uvit.pt"
     torch.save(TinyUViT().state_dict(), checkpoint)
     monkeypatch.setattr(frozen_networks, "load_uvit", lambda repo, path, device, trainable=False: TinyUViT())
-    cfg = rl.Config(data_root=str(root), split_file=str(split), checkpoint=str(checkpoint), target_class=TARGET)
+    canonical = tmp_path / "project_canonical"
+    write_canonical_val(canonical, [3, 3, 104, 104])
+    cfg = rl.Config(data_root=str(root), split_file=str(split), checkpoint=str(checkpoint), target_class=TARGET,
+                    canonical_root=str(canonical))
     return cfg, names, root, split
 
 
@@ -430,6 +450,10 @@ def test_class_set_is_read_with_its_split(class_set):
     assert provenance["class_set_train_count"] == 10 and provenance["class_set_val_count"] == 4
     assert provenance["target_train_count"] == 6 and provenance["target_holdout_count"] == 4
     assert provenance["target_class"] == TARGET and provenance["source_checkpoint"] == "uvit.pt"
+    manifest = cfg.canonical_root + "/manifests/real_val_manifest.jsonl"
+    assert provenance["canonical_val_manifest_sha256"] == rl.file_hash(manifest)
+    # Every real image of the class, train and val, stays for the references of the distances
+    assert data["real_pixels"].shape == (14, 3, 64, 64) and data["real_pixels"].dtype == torch.uint8
     assert provenance["source_model_sha256"] == rl.model_hash(base)
 
 
@@ -480,13 +504,14 @@ def test_frozen_report_names_the_classifier_and_its_rate_on_real_images(setup):
 def test_full_checkpoint_resume_matches_uninterrupted_run(setup, tmp_path, monkeypatch):
     cfg, base, sampler, features, evaluator, data = setup
     cfg.runs = ("grpo_gkl",)
+    inception, references = toy_references(cfg, data, evaluator)
     labels = rl.condition_labels(cfg, 8, sampler.device)
     base_statistics = sampler.sample(base, base, 8, 4, labels=labels)
     calibration = sampler.sample(base, base, 8, 4, labels=labels)
     full, resumed = tmp_path / "full", tmp_path / "resumed"
     full.mkdir()
     resumed.mkdir()
-    args = ("grpo_gkl", 0, base, sampler, features, evaluator, None, data, cfg)
+    args = ("grpo_gkl", 0, base, sampler, features, evaluator, None, inception, references, data, cfg)
     rl.run_method(*args, full, base_statistics, calibration, 4)
     assert (full / "grpo_gkl_seed0" / "uvit.pt").exists()
     manifest = json.loads((full / "grpo_gkl_seed0" / "sampler_manifest.json").read_text())
@@ -509,6 +534,8 @@ def test_full_checkpoint_resume_matches_uninterrupted_run(setup, tmp_path, monke
     monkeypatch.setattr(rl, "grpo_update", original_update)
     result = rl.run_method(*args, resumed, base_statistics, calibration, 4)
     assert result["complete"] and result["optimizer_updates"] == 4
+    # The reward of every iteration is written in the units of the update and in its own units
+    assert all("reward_mean_raw" in row and "reward_std_raw" in row for row in result["history"])
     one = torch.load(full / "grpo_gkl_seed0" / "checkpoint.pt", weights_only=False)
     two = torch.load(resumed / "grpo_gkl_seed0" / "checkpoint.pt", weights_only=False)
     for key in one["model"]:
@@ -593,3 +620,94 @@ def test_uvit_loader_strips_the_module_prefix_and_freezes(tmp_path):
         sys.path[:] = before
         for name in [name for name in sys.modules if name == "libs" or name.startswith("libs.")]:
             del sys.modules[name]
+
+
+def write_canonical_val(root, rows, seed=0):
+    """A val split of the canonical set with the given class ids, one row per image, in the layout of the repository."""
+    rng = np.random.default_rng(seed)
+    pixels = rng.integers(0, 256, (len(rows), *SHAPE), dtype=np.uint8)
+    cache = root / "uint8_cache" / "val"
+    cache.mkdir(parents=True)
+    np.save(cache / "shard_000000.npy", pixels, allow_pickle=False)
+    (cache / "metadata.json").write_text(json.dumps({"count": len(rows), "shard_size": 256}))
+    (root / "manifests").mkdir(exist_ok=True)
+    (root / "manifests" / "real_val_manifest.jsonl").write_text("".join(json.dumps({"class_id": label, "split": "val"}) + "\n"
+                                                                        for label in rows))
+
+
+def test_frechet_distance_is_zero_for_a_sample_against_itself():
+    torch.manual_seed(2)
+    x = torch.randn(300, 5)
+    assert abs(frozen_networks.frechet(x, x)) < 1e-6
+    # A shift of one in every coordinate moves the means five apart, the covariances stay equal
+    assert abs(frozen_networks.frechet(x + 1, x) - 5) < 1e-4
+    assert frozen_networks.frechet(x[:150], x[150:]) >= 0
+
+
+def test_random_classes_are_fixed_and_distinct():
+    classes = rl.random_classes(512)
+    assert len(set(classes.tolist())) == 512 and int(classes.max()) < 1000
+    assert torch.equal(classes, rl.random_classes(512)) and not torch.equal(classes, rl.random_classes(512, seed=1))
+
+
+def test_one_image_per_class_and_none_of_the_taken():
+    labels = torch.tensor([3, 3, 5, 7, 5, 3, 7, 9])
+    wanted = torch.tensor([3, 5, 7])
+    first = rl.one_per_class(labels, wanted, 0)
+    second = rl.one_per_class(labels, wanted, 1, taken=first)
+    assert [int(labels[row]) for row in first] == [3, 5, 7] and [int(labels[row]) for row in second] == [3, 5, 7]
+    assert not set(first) & set(second) and first == rl.one_per_class(labels, wanted, 0)
+    with pytest.raises(ValueError):
+        rl.one_per_class(labels, torch.tensor([3, 4]), 0)
+
+
+def test_pairwise_distance_is_the_mean_over_pairs():
+    z = torch.tensor([[0.0, 0.0], [3.0, 4.0], [0.0, 0.0]])
+    # The unordered pairs are at distances 5, 0 and 5
+    assert rl.pairwise_distance(z) == pytest.approx((5.0 + 0.0 + 5.0) / 3)
+
+
+def test_references_hold_two_disjoint_real_samples_and_their_floors(setup):
+    cfg, _, _, _, evaluator, data = setup
+    inception, references = toy_references(cfg, data, evaluator)
+    assert len(references.wallaby) == cfg.eval_size and len(references.others) == cfg.eval_size
+    assert references.classes.tolist() == rl.random_classes(cfg.eval_size).tolist()
+    order = torch.randperm(16, generator=torch.Generator().manual_seed(20261211))
+    torch.testing.assert_close(references.wallaby, rl.to_images(data["real_pixels"][order[:cfg.eval_size]]))
+    assert references.wallaby_features.shape == (cfg.eval_size, 6) and references.wallaby_inception.shape == (cfg.eval_size, 5)
+    assert references.others_features.shape == (cfg.eval_size, 6) and references.others_inception.shape == (cfg.eval_size, 5)
+    assert set(references.floors) == {"wallaby_fd_floor", "wallaby_fid_floor", "random_classes_fd_floor", "random_classes_fid_floor"}
+    assert all(np.isfinite(value) and value >= 0 for value in references.floors.values())
+    assert len(references.diversity_real) == 2 and all(0 < value < 2 for value in references.diversity_real)
+    # The second samples served the floors alone
+    assert not hasattr(references, "wallaby_second") and not hasattr(references, "others_second")
+
+
+def test_canonical_split_is_read_with_its_class_ids(tmp_path):
+    write_canonical_val(tmp_path, [104, 7, 104], seed=5)
+    pixels, labels = rl.read_canonical_split(tmp_path, "val")
+    assert pixels.shape == (3, *SHAPE) and pixels.dtype == torch.uint8 and labels.tolist() == [104, 7, 104]
+    (tmp_path / "manifests" / "real_val_manifest.jsonl").write_text("")
+    with pytest.raises(ValueError):
+        rl.read_canonical_split(tmp_path, "val")
+
+
+class StrictTimesteps(TinyUViT):
+    """The calling convention of the real U-ViT: one integer timestep per image, a scalar timestep fails there."""
+
+    def forward(self, x, t, y=None):
+        assert tuple(t.shape) == (len(x),) and t.dtype == torch.long, (tuple(t.shape), t.dtype)
+        return super().forward(x, t, y)
+
+
+def test_the_network_gets_one_timestep_per_image(setup):
+    _, _, sampler, _, _, _ = setup
+    net = StrictTimesteps()
+    x = torch.randn(3, *SHAPE)
+    labels = torch.full((3,), TARGET, dtype=torch.long)
+    sampler.mean_std(net, x, 1, labels)
+    sampler.decode(net, x, labels)
+    rl.batch_means(net, sampler, x, torch.tensor([0, 2, 1]), labels)
+    single = rl.epsilon_prediction(net, x, sampler.times[2], labels)
+    torch.testing.assert_close(single, rl.epsilon_prediction(net, x, sampler.times[2:3].expand(3), labels))
+

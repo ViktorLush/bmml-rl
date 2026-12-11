@@ -3,7 +3,8 @@
 # Paths are relative to the folder that holds the inputs: the Wallaby set of `scripts/wallaby`, the split
 # file of this folder, the U-ViT repository with its checkpoint, the dinov2 repository with its weights,
 # and the discriminator head of `checkpoints`. The training settings are those of the notebook on MNIST.
-# The proposal under discussion of 2026-12-11: 500 iterations planned, the first results are read at 100.
+# The settings the user chose on 2026-12-11: 500 iterations planned with the first results read at 100, the frozen
+# discriminator, the metrics and the checkpoints every 50 iterations, the reward every iteration.
 data_root: "inputs/wallaby_real_uint8/data/canonical_real"
 split_file: "imagenet64_distributional_rl/wallaby_split_train1000_holdout300.json"
 uvit_repo: "inputs/U-ViT"
@@ -11,6 +12,7 @@ checkpoint: "inputs/imagenet64_uvit_mid.pth"
 dinov2_repo: "inputs/dinov2"
 dinov2_weights: "inputs/dinov2_vitb14_pretrain.pth"
 discriminator_head: "checkpoints/discriminator_dino_r1_step_1000.pt"
+canonical_root: "inputs/canonical_real"
 classifier: "eva02_base_patch14_448.mim_in22k_ft_in1k"
 evaluator_classifier: "eva02_large_patch14_448.mim_in22k_ft_in1k"
 output_root: "results"
@@ -37,9 +39,9 @@ covariance_ridge: 0.05
 category_smoothing: 0.01
 mmd_bandwidths: []
 eval_size: 512
-eval_every: 20
+eval_every: 50
 eval_seed: 81023
-save_every: 5
+save_every: 50
 max_microbatch: 64
 memory_fraction: 0.8
 initial_eta_minutes: [120, 360]
