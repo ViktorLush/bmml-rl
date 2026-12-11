@@ -62,6 +62,19 @@ def load_reference(path, device):
     if model.config.dropout != 0:
         raise ValueError("Matching rollout likelihoods require a dropout-free policy")
     schedule = json.loads((path / "scheduler/scheduler_config.json").read_text())
+    if schedule.get("_class_name", "DDPMScheduler") != "DDPMScheduler":
+        raise ValueError("Expected a DDPM scheduler configuration")
+    steps = schedule.get("num_train_timesteps")
+    if not isinstance(steps, int) or steps < 2:
+        raise ValueError("Invalid scheduler num_train_timesteps")
+    if schedule.get("trained_betas") is None:
+        if schedule.get("beta_schedule") != "linear":
+            raise ValueError("Source beta schedule must be linear")
+        betas = torch.linspace(schedule["beta_start"], schedule["beta_end"], steps, dtype=torch.float64)
+    else:
+        betas = torch.as_tensor(schedule["trained_betas"], dtype=torch.float64)
+    if betas.shape != (steps,) or not torch.isfinite(betas).all() or not ((betas > 0) & (betas < 1)).all():
+        raise ValueError("Scheduler betas must be finite probabilities with the declared length")
     if (
         schedule.get("prediction_type") != "epsilon"
         or schedule.get("variance_type") != "fixed_small"

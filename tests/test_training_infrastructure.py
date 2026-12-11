@@ -119,6 +119,8 @@ def test_required_matrix_and_additional_objectives_smoke(prepared):
         "grpo_class_disc_010",
         "am_class",
         "am_disc",
+        "am_class_disc_003",
+        "am_class_disc_010",
         "am_mmd",
         "grpo_mmd",
         "grpo_gkl",

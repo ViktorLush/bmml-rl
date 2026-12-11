@@ -89,29 +89,39 @@ def test_evaluation_report_regeneration_and_both_archives(prepared, monkeypatch)
         assert any("/final_model/unet/" in p for p in z.namelist())
 
 
-def test_one_minimal_notebook_and_importable_entrypoints():
-    notebooks = list((ROOT / "notebooks").glob("*.ipynb"))
-    assert len(notebooks) == 1
-    n = nbformat.read(notebooks[0], as_version=4)
-    nbformat.validate(n)
-    assert len(n.cells) == 6 and all(cell.cell_type == "code" for cell in n.cells)
-    for cell in n.cells:
-        compile(cell.source, str(notebooks[0]), "exec")
-        assert cell.execution_count is None and not cell.outputs
-        assert "class DigitNet" not in cell.source and "def grpo_update" not in cell.source
-        assert "google.colab" not in cell.source and "clean8" not in cell.source
-    from mnist_ft.runner import make_config, run_experiments
-    from mnist_ft.auxiliary import prepare_experiment_suite
-    from mnist_ft.evaluation import evaluate_experiments
-    from mnist_ft.reporting import display_results
+def test_kaggle_shell_cells_drive_the_installed_mnist_cli(monkeypatch):
+    import subprocess
+    from mnist_ft import artifacts, cli
 
-    assert all(
-        callable(f)
-        for f in [
-            make_config,
-            run_experiments,
-            prepare_experiment_suite,
-            evaluate_experiments,
-            display_results,
-        ]
+    notebook = nbformat.read(ROOT / "notebooks/run_experiments.ipynb", as_version=4)
+    nbformat.validate(notebook)
+    code = [cell for cell in notebook.cells if cell.cell_type == "code"]
+    setup, suite = code
+    for cell in code:
+        assert cell.source.startswith("%%bash\n")
+        assert cell.execution_count is None and not cell.outputs
+        subprocess.run(["bash", "-n"], input=cell.source.removeprefix("%%bash\n"), text=True, check=True)
+    assert "git clone https://github.com/ViktorLush/bmml-rl.git" in setup.source
+    assert "python -m pip install" in setup.source
+
+    # Execute the shell's parameter expansion, then feed the real argv through the
+    # CLI. Replace only the expensive stages and archive writer for this wiring test.
+    capture = r"""mnist-ft() { printf '%s\0' "$@"; printf '\0'; }
+"""
+    output = subprocess.check_output(
+        ["bash"], input=(capture + suite.source.removeprefix("%%bash\n")).encode()
     )
+    calls = []
+
+    def record_stage(stage, cfg, **options):
+        assert len(cfg.experiments) == 10 and cfg.runner["resume"]
+        assert cfg.data["path"].startswith("/kaggle/input/") and cfg.model["provenance_policy"] == "report"
+        assert cfg.output == "/kaggle/working/results"
+        calls.append(stage)
+
+    monkeypatch.setattr(cli, "_run", record_stage)
+    monkeypatch.setattr(artifacts, "export_suite", lambda cfg: record_stage("export_both", cfg))
+    for raw in output.split(b"\0\0"):
+        if raw:
+            cli.main(raw.decode().split("\0"))
+    assert calls == ["audit", "prepare", "train", "evaluate", "report", "export_both"]

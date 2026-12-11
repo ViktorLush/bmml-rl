@@ -3,6 +3,7 @@
 from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED
 from .utils import atomic_json, sha256
+from .operations import require_disk
 
 
 def export_artifacts(c, compact=False):
@@ -22,6 +23,7 @@ def export_artifacts(c, compact=False):
             continue
         files.append(p)
     manifest = {str(p.relative_to(root)): sha256(p) for p in files}
+    require_disk(c, destination.parent, sum(p.stat().st_size for p in files) + 1024**2, "ZIP export")
     atomic_json(
         {
             "kind": "scientific_without_resume_states" if compact else "complete_with_resume",
@@ -32,11 +34,35 @@ def export_artifacts(c, compact=False):
         root / "artifact_manifest.json",
     )
     temporary = destination.with_suffix(".zip.pending")
-    with ZipFile(temporary, "w", ZIP_DEFLATED) as archive:
-        for p in [*files, root / "artifact_manifest.json"]:
-            archive.write(p, str(Path("results") / p.relative_to(root)))
+    try:
+        with ZipFile(temporary, "w", ZIP_DEFLATED) as archive:
+            for p in [*files, root / "artifact_manifest.json"]:
+                archive.write(p, str(Path("results") / p.relative_to(root)))
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
     temporary.replace(destination)
     return destination
+
+
+def export_suite(c):
+    """Try both exports independently, retaining reports and any archive that succeeded."""
+    results = []
+    for compact in (True, False):
+        try:
+            path = export_artifacts(c, compact=compact)
+            results.append(
+                {"kind": "compact" if compact else "full", "path": str(path), "status": "complete"}
+            )
+        except Exception as error:
+            results.append(
+                {"kind": "compact" if compact else "full", "status": "failed", "error": repr(error)}
+            )
+    atomic_json(
+        {"archives": results, "results_directory_retained": True}, Path(c.output) / "export_status.json"
+    )
+    print(results, flush=True)
+    return results
 
 
 def verify_archive(path):

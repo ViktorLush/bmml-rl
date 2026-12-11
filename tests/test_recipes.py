@@ -21,6 +21,8 @@ def test_training_matrix_covers_task_only_distribution_only_and_regularization()
     assert "train_midtrain_imagenet_grpo_catkl" in public
     assert "train_midtrain_mnist_grpo_class_disc_003" in public
     assert "train_midtrain_mnist_grpo_class_disc_010" in public
+    assert "train_midtrain_mnist_am_class_disc_003" in public
+    assert "train_midtrain_mnist_am_class_disc_010" in public
     assert all(not name.startswith("smoke_") for name in public)
 
 
@@ -51,7 +53,7 @@ def test_entry_composes_its_named_dataset_method_and_objective(name):
     method = cfg["method"]["name"]
     objective = cfg["objective"]
     expected_id = "sft" if method == "sft" else f"{method}_{objective['name']}"
-    assert identifier.removeprefix("prepared_classifiers_") == expected_id
+    assert identifier.removeprefix("prepared_classifiers_").removeprefix("train_only_") == expected_id
     assert objective["distribution_weight"] >= 0
     assert objective["task_weight"] >= 0
     assert (objective["distribution"] == "none") == (objective["distribution_weight"] == 0)
@@ -64,6 +66,20 @@ def test_entry_composes_its_named_dataset_method_and_objective(name):
         assert build_mnist_config(cfg).experiment == expected_id
     else:
         assert build_imagenet_config(cfg).runs == (expected_id,)
+
+
+def test_mnist_provenance_policy_and_overnight_defaults():
+    default = compose_recipe("train_midtrain_mnist_grpo_class")
+    verified = compose_recipe("train_midtrain_mnist_train_only_grpo_class")
+    assert verified["backbone"].pop("provenance_policy") == "require_train_only"
+    assert default["backbone"].pop("provenance_policy") == "report"
+    assert verified == default
+    assert default["runner"] == {
+        "resume": True,
+        "continue_on_error": True,
+        "oom_retries": 2,
+        "min_free_gb": 1.0,
+    }
 
 
 def test_prepared_classifiers_match_the_production_training_signature():

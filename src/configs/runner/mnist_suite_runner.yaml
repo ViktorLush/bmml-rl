@@ -1,1 +1,4 @@
 resume: True
+continue_on_error: True
+oom_retries: 2
+min_free_gb: 1.0

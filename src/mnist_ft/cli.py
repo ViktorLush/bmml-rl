@@ -18,12 +18,16 @@ def run_stage(stage: str, values: dict):
         prepare_experiment_suite(config)
     if stage == "evaluate":
         checkpoint = Path(config.output) / "runs" / config.experiment / "checkpoints" / "latest.pt"
-        if not checkpoint.is_file():
+        if not checkpoint.is_file() and not checkpoint.with_name("previous.pt").is_file():
             raise FileNotFoundError(f"Missing MNIST training checkpoint: {checkpoint}")
     return _run(stage, config)
 
 
 def _run(stage, config, *, extended=False, compact=False):
+    if stage == "audit":
+        from .input_audit import inspect_inputs
+
+        return inspect_inputs(config, Path(config.output) / "input_audit.json")
     if stage == "prepare":
         from .auxiliary import prepare_experiment_suite
 
@@ -68,6 +72,17 @@ def _fields(mapping, prefix=""):
 
 def _snapshot(values):
     if "specs" in values:
+        if "provenance_policy" not in values["model"]:
+            # The first composed release predates the audited runner; its saved
+            # science fields still take precedence over the current recipe.
+            recipe = (
+                "smoke_mnist_grpo_class"
+                if values["smoke"]
+                else f"train_midtrain_mnist_{values['experiment']}"
+            )
+            policy = load_config(recipe)
+            values["model"]["provenance_policy"] = policy.model["provenance_policy"]
+            values["runner"] = {**policy.runner, **values["runner"]}
         return Config(**values)
 
     # v0.2 snapshots stored the method name and scientifically relevant numeric
@@ -156,7 +171,9 @@ def _configuration(args):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("stage", choices=["prepare", "train", "evaluate", "report", "export", "worker"])
+    parser.add_argument(
+        "stage", choices=["audit", "prepare", "train", "evaluate", "report", "export", "worker"]
+    )
     parser.add_argument("-cn", "--config-name", default="train_midtrain_mnist_grpo_class")
     parser.add_argument("--config", action="append", default=[], help="Legacy input file or saved snapshot")
     parser.add_argument("--set", dest="overrides", action="append", default=[])
@@ -164,7 +181,11 @@ def main(argv=None):
     parser.add_argument("--all", action="store_true")
     parser.add_argument("--resume", action="store_true")
     parser.add_argument("--extended", action="store_true", help="Evaluate every saved policy snapshot")
-    parser.add_argument("--compact", action="store_true")
+    export_mode = parser.add_mutually_exclusive_group()
+    export_mode.add_argument("--compact", action="store_true")
+    export_mode.add_argument(
+        "--both", action="store_true", help="Export compact and complete archives independently"
+    )
     parser.add_argument("--worker-config")
     args = parser.parse_args(argv)
     if args.stage == "worker":
@@ -175,12 +196,30 @@ def main(argv=None):
         from .utils import setup_device
         from .trainer import run
 
-        return run(c, setup_device(c, logical_device=0))
+        import torch
+        import signal
+
+        def terminate(signum, frame):
+            raise KeyboardInterrupt("Worker terminated; resume from last committed checkpoint")
+
+        signal.signal(signal.SIGTERM, terminate)
+        try:
+            run(c, setup_device(c, logical_device=0))
+        except torch.cuda.OutOfMemoryError:
+            raise SystemExit(75)
+        return
 
     config = _configuration(args)
     if args.resume:
         config.runner["resume"] = True
+    if args.stage == "export" and args.both:
+        from .artifacts import export_suite
+
+        print(json.dumps(export_suite(config), indent=2))
+        return
     result = _run(args.stage, config, extended=args.extended, compact=args.compact)
+    if args.stage == "audit":
+        print(json.dumps(result, indent=2))
     if args.stage == "export":
         print(result)
 

@@ -1,0 +1,5 @@
+name: mnist
+path: null
+validation_fraction: 0.2
+corruption_fraction: 0.8
+sigma: 0.35

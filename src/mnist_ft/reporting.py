@@ -3,7 +3,21 @@
 from pathlib import Path
 import json
 import pandas as pd
-from .utils import atomic_json
+from .utils import atomic_json, signature, sha256
+from .config import experiment_spec
+
+
+def _valid_evaluation(folder):
+    path = folder / "completion.json"
+    if not path.exists():
+        return False
+    try:
+        done = json.loads(path.read_text())
+        return all(
+            (folder / p).is_file() and sha256(folder / p) == digest for p, digest in done["files"].items()
+        )
+    except (OSError, ValueError, KeyError):
+        return False
 
 
 def collect_tables(c):
@@ -13,7 +27,8 @@ def collect_tables(c):
     per_class = []
     compute = []
     folder = root / "pretrained"
-    if (folder / "metrics.json").exists():
+    shared_signature = signature(json.loads((root / "shared/manifest.json").read_text()))
+    if (folder / "metrics.json").exists() and _valid_evaluation(folder):
         row = {"method": "pretrained", **json.loads((folder / "metrics.json").read_text())}
         row["wall_clock_seconds"] = 0.0
         final.append(row)
@@ -23,17 +38,38 @@ def collect_tables(c):
         per_class.extend(frame.to_dict("records"))
     for name in c.experiments:
         folder = root / "runs" / name
+        manifest_path = folder / "manifest.json"
+        if not manifest_path.exists():
+            continue
+        contract = json.loads(manifest_path.read_text())["contract"]
+        if contract["shared_signature"] != shared_signature or contract["experiment"] != experiment_spec(
+            name
+        ):
+            continue
         for path in sorted((folder / "evaluation").glob("iteration_*/metrics.json")):
+            if not _valid_evaluation(path.parent):
+                continue
             row = {"method": name, **json.loads(path.read_text())}
             checkpoints.append(row)
-            if row["iteration"] == c.training["iterations"]:
+            if row["iteration"] == c.training["iterations"] and (folder / "completion.json").exists():
                 final.append(row)
                 frame = pd.read_csv(path.with_name("per_class_metrics.csv"))
                 frame["method"] = name
                 per_class.extend(frame.to_dict("records"))
         path = folder / "completion.json"
         if path.exists():
-            compute.append({"method": name, **json.loads(path.read_text())["compute"]})
+            costs = {"method": name, **json.loads(path.read_text())["compute"]}
+            attempts_path = folder / "logs/worker_attempts.json"
+            if attempts_path.exists():
+                attempts = json.loads(attempts_path.read_text())["attempts"]
+                costs["worker_process_wall_seconds"] = sum(a["seconds"] for a in attempts)
+                costs["failed_attempt_seconds"] = sum(a["seconds"] for a in attempts if a["returncode"] != 0)
+                costs["worker_process_gpu_hours"] = (
+                    costs["worker_process_wall_seconds"] / 3600
+                    if c.hardware["accelerator"] == "cuda"
+                    else None
+                )
+            compute.append(costs)
     return {
         "final": pd.DataFrame(final),
         "checkpoints": pd.DataFrame(checkpoints),
@@ -50,6 +86,8 @@ def matched_task(table, tolerance=0.02):
         ("grpo_disc", "am_disc"),
         ("grpo_mmd", "am_mmd"),
         ("grpo_gkl", "am_gkl"),
+        ("grpo_class_disc_003", "am_class_disc_003"),
+        ("grpo_class_disc_010", "am_class_disc_010"),
     ]:
         a = table[table.method == left]
         b = table[table.method == right]
@@ -135,6 +173,10 @@ def generate_report(c):
         ("grpo_class", "grpo_class_disc_010"),
         ("grpo_class_disc_003", "grpo_class_disc_010"),
         ("grpo_disc", "grpo_class_disc_010"),
+        ("am_class", "am_class_disc_003"),
+        ("am_class", "am_class_disc_010"),
+        ("am_class_disc_003", "am_class_disc_010"),
+        ("am_disc", "am_class_disc_010"),
         *[("pretrained", name) for name in c.experiments],
     ]
     for left, right in pairs:
@@ -161,6 +203,17 @@ def generate_report(c):
     sections = {
         "experimental_configuration": c.to_dict(),
         "input_and_pretrained_provenance": provenance,
+        "run_inventory": [
+            {
+                "experiment": name,
+                **(
+                    json.loads((root / "runs" / name / "status.json").read_text())
+                    if (root / "runs" / name / "status.json").exists()
+                    else {"status": "not_started"}
+                ),
+            }
+            for name in c.experiments
+        ],
         "final_quantitative_results": tables["final"].to_dict("records"),
         "per_class_results": tables["per_class"].to_dict("records"),
         "distribution_alignment": "36-dimensional train-normalized independent DigitNet+noise features; requested-class macro metrics",
@@ -213,10 +266,22 @@ def generate_report(c):
         content += (
             "**SMOKE: synthetic mechanics only. These numbers are not MNIST experimental results.**\n\n"
         )
+    content += (
+        "**"
+        + provenance.get(
+            "notice", "Archived v2 pretraining evidence: " + str(provenance["pretraining_exposure"])
+        )
+        + "**\n\n"
+    )
     content += "## Experimental configuration\n\nSeed 0; target classes 5–9; identical shared artifacts and frozen-reference terminal decoder.\n\n"
     content += (
         "## Input data and pretrained provenance\n\n"
         + f"Dataset SHA256: `{shared['dataset_sha256']}`. Pretraining exposure: `{provenance['pretraining_exposure']}`.\n\n"
+    )
+    content += (
+        "## Run completion status\n\n"
+        + _markdown_table(pd.DataFrame(sections["run_inventory"])[["experiment", "status"]])
+        + "\n"
     )
     content += "## Final quantitative results\n\n" + _markdown_table(main) + "\n"
     for title, text in [

@@ -6,10 +6,11 @@ scientific result. Actual counts/durations and environment are recorded in
 CUDA, Tesla T4 performance, Kaggle execution and cross-GPU bitwise identity remain
 unverified without that hardware/runtime.
 
-Final local runs after integrating concurrent remote updates: **34 passed** on
-Python 3.11.15 and **34 passed** on Python 3.13.14 (32 MNIST tests plus two
-ImageNet64 head utility tests), with no failures or skips. Each emitted 15 dependency warnings
-(deprecations and a macOS physical-core-count fallback in joblib). Ruff lint,
+Final local runs after integrating concurrent remote updates: **80 passed, 1 skipped**
+on both Python 3.11.15 and Python 3.13.14, with no failures. The optional ImageNet64
+SOCSampler comparison skips because external `imagenet64_rl` is unavailable; the
+MNIST suite does not depend on it. Each emitted 65 warnings (dependency deprecations,
+a macOS core-count fallback, and the preserved ImageNet64 plotting code). Ruff lint,
 format checking, compilation and offline wheel build also passed. The wheel was
 inspected for its packaged YAML registry and reference metadata.
 
@@ -31,13 +32,25 @@ inspected for its packaged YAML registry and reference metadata.
   immutable shared inputs, incompatible configurations and completed-run skipping.
 * Independent result directories, unique two-device queue assignment and mocked
   parallel worker concurrency/environment isolation (not real CUDA execution).
-* Synthetic smoke execution for the seven mandatory runs and seven optional
+* Synthetic smoke execution for the ten symmetric mandatory runs and six optional
   reward/optimizer combinations, including SFT and Gaussian objectives.
 * Official-test metric grouping by requested conditions, paired evaluation inputs,
   full/compact ZIP checksums, and plot-only regeneration with sampler/optimizers
   replaced by failing stubs to prove they are not invoked.
-* Exactly one six-cell active notebook, nbformat validation, compilation/imports,
+* One six-cell active MNIST notebook; both active MNIST/ImageNet64 notebooks pass nbformat validation. Compilation/imports,
   Ruff lint/format and Python compilation.
+* Official source-pixel/label identity checks, unknown versus known-test-exposed
+  provenance, strict train-only refusal, component/source hashes and conditioning probe.
+* Actual CPU worker subprocess roundtrip, isolated configuration dictionaries,
+  bounded mocked OOM retries below batch four, parent CUDA mask mapping, and
+  continuation after worker/launcher failure.
+* Missing/unreadable latest checkpoint recovery from previous complete state,
+  partial reports, live disk checks and independent ZIP attempts.
+
+Simultaneous Python-version runs exposed an unnecessary global CPU-fixture lock;
+CPU locks now belong to their output directories. Global physical CUDA locks are
+preserved. The ImageNet64 additions from concurrent team commits remain separate;
+only their test formatting was changed during integration.
 
 ## Source/input inspection
 

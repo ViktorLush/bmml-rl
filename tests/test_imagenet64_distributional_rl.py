@@ -202,7 +202,7 @@ def test_grid_and_transitions_follow_the_ddim_step_with_eta_one(setup):
 
 def test_grid_and_transitions_are_those_of_the_sampler_of_the_am_runs(setup):
     """The same check against `SOCSampler` of the project, the sampler of the earlier AM runs on ImageNet64."""
-    pipeline = pytest.importorskip("imagenet64_soc_am.pipeline")
+    pipeline = pytest.importorskip("imagenet64_rl.soc_am.pipeline")
     _, base, _, _, _, _ = setup
     labels = torch.full((2,), TARGET, dtype=torch.long)
     ours = DDPMSampler(**VP, steps=100, device=torch.device("cpu"), clip_x0=False)

@@ -15,13 +15,13 @@ from .evaluation import evaluate_model
 from .logging import RunLogger, scalar_stats
 from .optimizers import grpo_update, am_update, sft_update
 from .profiling import profile_policy, optimizer_config, ComputeMeter
+from .operations import require_disk, backup_latest, recover_latest, checkpoint_estimate
 from .utils import (
     atomic_json,
     atomic_save,
     bind_run,
     file_lock,
     isolated_rng,
-    load_checkpoint,
     rng_state,
     restore_rng,
     signature,
@@ -35,7 +35,18 @@ def run(c: Config, device, stop_after=None):
     root = Path(c.output) / "runs" / c.experiment
     root.mkdir(parents=True, exist_ok=True)
     with file_lock(root / ".run.lock"):
-        return _run(c, device, root, stop_after)
+        try:
+            return _run(c, device, root, stop_after)
+        except BaseException as error:
+            path = root / "status.json"
+            status = json.loads(path.read_text()) if path.exists() else {}
+            status.update(
+                status="interrupted" if isinstance(error, KeyboardInterrupt) else "failed",
+                error=repr(error),
+                oom=isinstance(error, torch.cuda.OutOfMemoryError),
+            )
+            atomic_json(status, path)
+            raise
 
 
 def _run(c, device, root, stop_after):
@@ -81,10 +92,10 @@ def _run(c, device, root, stop_after):
     saved = None
     meter = ComputeMeter(net, shared.base)
     backward = {"policy_backward_calls": 0, "reference_backward_calls": 0}
-    if latest.exists():
+    if latest.exists() or latest.with_name("previous.pt").exists():
         if not c.runner["resume"]:
             raise ValueError("Incomplete run exists; set RESUME=True to continue it")
-        saved = load_checkpoint(latest, device)
+        saved = recover_latest(latest, device)
         if saved["signature"] != expected or saved["shared_signature"] != shared_sig:
             raise ValueError("Checkpoint scientific configuration or shared inputs changed")
         net.load_state_dict(saved["model"])
@@ -99,7 +110,7 @@ def _run(c, device, root, stop_after):
         generated_total = saved["generated_images"]
         meter.counts = saved["forward_counts"]
         backward = saved["backward_counts"]
-        microbatch = saved["microbatch"]
+        microbatch = min(saved["microbatch"], c.hardware["max_microbatch"])
         profile = saved["profile"]
         # Evaluation writes completed after the last committed policy must be replayed.
         for path in (root / "evaluation").glob("iteration_*"):
@@ -167,6 +178,8 @@ def _run(c, device, root, stop_after):
             "profile": profile,
             "compute_summary": compute_summary(),
         }
+        require_disk(c, root, checkpoint_estimate(net, logger.histories), "checkpoint")
+        backup_latest(latest)
         atomic_save(payload, latest)
         snapshot = {
             k: payload[k]
@@ -426,6 +439,7 @@ def _run(c, device, root, stop_after):
                     status_path,
                 )
                 return {"status": "interrupted", "iteration": iteration}
+        require_disk(c, root, purpose="final model export")
         export_model(net, shared.base, shared.sampler, shared.schedule, root / "final_model")
         result = {
             "status": "complete",
@@ -448,6 +462,9 @@ def _run(c, device, root, stop_after):
                 "last_saved_iteration": last_saved,
                 "error": repr(error),
                 "signature": expected,
+                "physical_microbatch": microbatch,
+                "sampling_microbatch": shared.microbatch,
+                "oom": isinstance(error, torch.cuda.OutOfMemoryError),
             },
             status_path,
         )

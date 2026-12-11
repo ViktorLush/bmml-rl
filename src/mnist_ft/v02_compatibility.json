@@ -1,7 +1,7 @@
 {
   "source_commit": "2890e76dc807179cd5e6f3d2181f717efc9b6eab",
   "source_hash": "d034f97e70b9305df2721bab296f01a34e8ecb7aa209c97d8be629c29da16329",
-  "refactored_hash": "dbace0d163ce11ee867560413580d76621f916cb5e6df20366d6106f4d2610b2",
+  "refactored_hash": "e65a85a587940d20b7ebfb6436c239f7a1cbed1526848457776219729ea143ea",
   "implicit_fields": {
     "data": {
       "name": "mnist"
@@ -30,5 +30,7 @@
   "hardware_seeds": {
     "sampling_profile_seed": 662,
     "training_profile_seed": 771
-  }
+  },
+  "audited_source_hash": "4c0bf9d4a3e69eeefadb1368ba7ef28665853cd1942c73135df56c015ae3091c",
+  "composed_source_hash": "dbace0d163ce11ee867560413580d76621f916cb5e6df20366d6106f4d2610b2"
 }

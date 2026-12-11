@@ -1,5 +1,4 @@
-name: conditional_ddpm
-pretrained_path: null
-num_classes: 10
-target_classes: [5, 6, 7, 8, 9]
-pretraining_exposure: unknown
+defaults:
+  - mnist_ddpm_checkpoint
+  - _self_
+provenance_policy: report

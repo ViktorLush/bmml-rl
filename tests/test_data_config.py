@@ -46,7 +46,8 @@ def test_strict_configuration_and_registry():
     assert c.specs["grpo_class_disc_003"]["distribution_weight"] == 0.03
 
 
-def test_saved_v02_protocol_remains_compatible():
+@pytest.mark.parametrize("audited", [False, True])
+def test_saved_protocol_remains_compatible(audited):
     from copy import deepcopy
     from pathlib import Path
     import json
@@ -58,6 +59,8 @@ def test_saved_v02_protocol_remains_compatible():
     examples = json.loads((root / "reports/configuration_examples.json").read_text())["examples"]
     for entry in examples.values():
         values = deepcopy(entry["resolved_config"])
+        if not audited:
+            del values["model"]["provenance_policy"]
         config = _snapshot(deepcopy(values))
         # The exact fields hashed by v0.2, including both optimizer sections.
         for key in ("output", "experiments", "experiment", "runner", "plotting"):
@@ -65,7 +68,11 @@ def test_saved_v02_protocol_remains_compatible():
         del values["data"]["path"], values["model"]["pretrained_path"], values["classifier"]["artifacts"]
         values["hardware"] = {"precision": values["training"]["precision"]}
         manifest = {
-            "implementation_sha256": "d034f97e70b9305df2721bab296f01a34e8ecb7aa209c97d8be629c29da16329",
+            "implementation_sha256": (
+                "4c0bf9d4a3e69eeefadb1368ba7ef28665853cd1942c73135df56c015ae3091c"
+                if audited
+                else "d034f97e70b9305df2721bab296f01a34e8ecb7aa209c97d8be629c29da16329"
+            ),
             "scientific_config": values,
         }
         verify_protocol(config, manifest)

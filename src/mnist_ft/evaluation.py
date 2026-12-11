@@ -358,49 +358,84 @@ def evaluate_pretrained(c, device=None):
 
 def evaluate_experiments(c, extended=False):
     from .auxiliary import load_shared
-    from .utils import setup_device
-    import copy
+    from .utils import setup_device, physical_device_token, file_lock
+    from contextlib import nullcontext
+    import tempfile
+    import gc
 
     device = setup_device(c)
-    shared = load_shared(c, device)
-    evaluate_model(c, shared, shared.base, Path(c.output) / "pretrained")
-    reports = []
-    for name in c.experiments:
-        folder = Path(c.output) / "runs" / name
-        if not (folder / "status.json").exists():
-            continue
-        json.loads((folder / "status.json").read_text())
-        paths = (
-            sorted((folder / "checkpoints").glob("iteration_*.pt"))
-            if extended
-            else [folder / "checkpoints/latest.pt"]
+    lock = (
+        file_lock(
+            Path(tempfile.gettempdir())
+            / f"bmml-rl-gpu-{physical_device_token(c.hardware['devices'][0])}.lock"
         )
-        for path in paths:
-            if not path.exists():
-                continue
-            saved = load_checkpoint(path, device)
-            manifest = json.loads((folder / "manifest.json").read_text())
-            if c.specs[name] != manifest["contract"]["experiment"]:
-                raise ValueError("Evaluation objective differs from the training run")
-            if saved["signature"] != manifest["signature"] or saved["shared_signature"] != signature(
-                shared.manifest
-            ):
-                raise ValueError("Run evaluation checkpoint provenance mismatch")
-            net = copy.deepcopy(shared.base).requires_grad_(False)
-            net.load_state_dict(saved["model"])
-            reward = shared.reward(c.specs[name], c)
-            reward.load_state_dict(saved["reward"])
-            reports.append(
-                evaluate_model(
-                    c,
-                    shared,
-                    net,
-                    folder / "evaluation" / f"iteration_{saved['iteration']:05d}",
-                    saved["iteration"],
-                    saved["optimizer_updates"],
-                    reward,
-                    saved.get("compute_summary"),
-                )
+        if device.type == "cuda"
+        else nullcontext()
+    )
+    reports, failures = [], []
+    with lock:
+        shared = load_shared(c, device)
+        evaluate_model(c, shared, shared.base, Path(c.output) / "pretrained")
+        for name in c.experiments:
+            try:
+                reports.extend(_evaluate_run(c, shared, name, extended))
+            except Exception as error:
+                failures.append({"experiment": name, "error": repr(error)})
+                print(f"Evaluation failed for {name}: {error}; retaining other results", flush=True)
+            finally:
+                gc.collect()
+                if device.type == "cuda":
+                    torch.cuda.empty_cache()
+    atomic_json(
+        {"status": "partial" if failures else "complete", "errors": failures, "evaluations": len(reports)},
+        Path(c.output) / "evaluation_status.json",
+    )
+    if failures and not c.runner["continue_on_error"]:
+        raise RuntimeError(f"Evaluation failures: {failures}")
+    return reports
+
+
+def _evaluate_run(c, shared, name, extended):
+    import copy
+    from .operations import recover_latest
+
+    device = shared.sampler.device
+    reports = []
+    folder = Path(c.output) / "runs" / name
+    if not (folder / "status.json").exists():
+        return []
+    json.loads((folder / "status.json").read_text())
+    paths = (
+        sorted((folder / "checkpoints").glob("iteration_*.pt"))
+        if extended
+        else [folder / "checkpoints/latest.pt"]
+    )
+    for path in paths:
+        if not path.exists() and (extended or not path.with_name("previous.pt").exists()):
+            continue
+        saved = load_checkpoint(path, device) if extended else recover_latest(path, device)
+        manifest = json.loads((folder / "manifest.json").read_text())
+        if c.specs[name] != manifest["contract"]["experiment"]:
+            raise ValueError("Evaluation objective differs from the training run")
+        if saved["signature"] != manifest["signature"] or saved["shared_signature"] != signature(
+            shared.manifest
+        ):
+            raise ValueError("Run evaluation checkpoint provenance mismatch")
+        net = copy.deepcopy(shared.base).requires_grad_(False)
+        net.load_state_dict(saved["model"])
+        reward = shared.reward(c.specs[name], c)
+        reward.load_state_dict(saved["reward"])
+        reports.append(
+            evaluate_model(
+                c,
+                shared,
+                net,
+                folder / "evaluation" / f"iteration_{saved['iteration']:05d}",
+                saved["iteration"],
+                saved["optimizer_updates"],
+                reward,
+                saved.get("compute_summary"),
             )
-            del net
+        )
+        del net
     return reports

@@ -42,7 +42,89 @@ uv run python inference.py -cn train_midtrain_mnist_am_mmd \
   'hardware.devices=[0]' run.output=results/mnist
 ```
 
-Для параллельной серии на двух GPU предусмотрен `mnist-ft` с этапами `prepare`, `train`, `evaluate`, `report` и `export`. Порядок семи экспериментов задаёт `run.experiments`. Kaggle-ноутбук запускает всю серию, строит графики и экспортирует результаты. Известный исходный DDPM при предобучении видел train и test. [Kaggle-ноутбук](notebooks/run_experiments.ipynb) · [Формат NPZ, чекпойнты и артефакты](docs/MNIST.md)
+Для параллельной серии на двух GPU предусмотрен `mnist-ft` с этапами `audit`, `prepare`, `train`, `evaluate`, `report` и `export`. Порядок десяти экспериментов задаёт `run.experiments`. Для каждого метода сравниваются пять целей: класс, дискриминатор, класс с λ = 0.03 или 0.1 для дискриминатора и MMD. Серия сохраняет метрики, графики и два архива. Известный исходный DDPM при предобучении видел train и test. [Kaggle-ноутбук](notebooks/run_experiments.ipynb) · [Формат NPZ, чекпойнты и артефакты](docs/MNIST.md)
+
+## Запуск в Kaggle из ячейки
+
+Включите Internet для клонирования и установки. Подключите данные и веса через **Add Input**. Для серии MNIST выберите два GPU T4. Для одного запуска MNIST достаточно одного GPU. ImageNet64 использует U-ViT и замороженные сети в BF16, ему нужен соответствующий GPU. Изображения и чекпойнты читаются из `/kaggle/input`, результаты записываются в `/kaggle/working`.
+
+Выполните первую ячейку один раз. Ветка ниже содержит рефакторинг. Для воспроизведения запишите SHA, который выведет `git rev-parse`.
+
+```bash
+%%bash
+set -euo pipefail
+cd /kaggle/working
+git clone --branch refactor/composed-training-recipes https://github.com/ViktorLush/bmml-rl.git
+cd bmml-rl
+git rev-parse HEAD
+python -m pip install --no-cache-dir -e .
+```
+
+Следующая ячейка запускает один эксперимент обычными командами. Замените примеры путей на пути подключённых Inputs. В каждой `%%bash`-ячейке снова выполните `cd`: рабочий каталог и переменные Bash между ячейками не сохраняются.
+
+```bash
+%%bash
+set -euo pipefail
+cd /kaggle/working/bmml-rl
+recipe=train_midtrain_mnist_am_mmd
+args=(
+  data.path=/kaggle/input/my-mnist/mnist.npz
+  backbone.pretrained_path=/kaggle/input/my-ddpm/pipeline
+  backbone.provenance_policy=report
+  run.output=/kaggle/working/results/mnist
+  'hardware.devices=[0]'
+  runner.resume=True
+  training.iterations=500
+  sampler.steps=100
+  method.training_times=8
+)
+python train.py -cn "$recipe" "${args[@]}" --print-config
+python train.py -cn "$recipe" "${args[@]}"
+python inference.py -cn "$recipe" "${args[@]}"
+python calc_metrics.py -cn "$recipe" --samples /kaggle/working/results/mnist/pretrained/samples "${args[@]}"
+```
+
+Для полной серии MNIST из десяти сравнений отдельная ячейка запускает проверку источников, подготовку, обучение, оценку, отчёт и экспорт. Все научные параметры выбираются рецептом. Отдельные значения можно передать флагом `--set group.field=value`. Протокол проверки связывает изображения и метки с официальным MNIST, а вердикт о предобучении — с идентификатором весов. Результаты включают условные FD/MMD²/KL, KID, precision/recall/coverage, точность классов, признаки шума и дубликаты. Отчёт сохраняет статус каждого опыта, в том числе при частичном завершении серии. [Проверка входов, мониторинг и восстановление](docs/KAGGLE_RUNBOOK.md)
+
+```bash
+%%bash
+set -euo pipefail
+cd /kaggle/working/bmml-rl
+args=(
+  -cn train_midtrain_mnist_grpo_class --all
+  --set data.path=/kaggle/input/my-mnist/mnist.npz
+  --set backbone.pretrained_path=/kaggle/input/my-ddpm/pipeline
+  --set backbone.provenance_policy=report
+  --set run.output=/kaggle/working/results/mnist-suite
+  --set 'hardware.devices=[0,1]'
+  --set runner.resume=True
+)
+for stage in audit prepare train evaluate report; do
+  mnist-ft "$stage" "${args[@]}"
+done
+mnist-ft export "${args[@]}" --both
+```
+
+Для Wallaby подставьте свои пути к обработанному набору, U-ViT и DINOv2. Репозиторий DINOv2 можно подключить как Input или клонировать по инструкции ниже. Первый запуск `timm` получает веса EVA-02 через Internet. Эта ячейка выбирает GRPO с классовой наградой и регуляризацией MMD.
+
+```bash
+%%bash
+set -euo pipefail
+cd /kaggle/working/bmml-rl
+recipe=train_midtrain_imagenet_grpo_class_mmd
+args=(
+  data.path=/kaggle/input/wallaby/data/canonical_real
+  backbone.checkpoint=/kaggle/input/uvit/imagenet64_uvit_mid.pth
+  features.dinov2_repo=/kaggle/input/dinov2/source
+  features.dinov2_weights=/kaggle/input/dinov2/dinov2_vitb14_pretrain.pth
+  features.discriminator_head=checkpoints/discriminator_dino_r1_step_1000.pt
+  run.output=/kaggle/working/results/wallaby
+  run.seed=0
+  objective.distribution_weight=0.5
+)
+python train.py -cn "$recipe" "${args[@]}"
+python inference.py -cn "$recipe" "${args[@]}"
+```
 
 ## ImageNet64
 

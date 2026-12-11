@@ -1,6 +1,7 @@
 """Resolved settings shared by MNIST training, evaluation and checkpoint workers."""
 
 import re
+from copy import deepcopy
 from dataclasses import dataclass, asdict, replace
 from typing import Any
 from configs import compose_recipe
@@ -37,7 +38,7 @@ class Config:
         if name not in self.specs:
             raise ValueError(f"No resolved objective for {name}")
         return replace(
-            self,
+            deepcopy(self),
             experiment=name,
             experiments=[name],
             specs={name: self.specs[name]},
@@ -121,8 +122,11 @@ def load_config(recipe: str, overrides=(), *, experiments=None, all_experiments=
         spec = experiment_spec(variant)
         if spec["id"] != name:
             raise ValueError(f"Recipe for {name} selected a different objective")
-        # A scientific suite shares preparation and a common protocol. Independent
-        # recipes with different training settings must use separate invocations.
+        # All workers use the suite entry's output, classifier cache and input
+        # audit policy. The scientific parts must agree across the cohort.
+        variant["run"]["output"] = values["run"]["output"]
+        variant["classifier"]["artifacts"] = values["classifier"]["artifacts"]
+        variant["backbone"]["provenance_policy"] = values["backbone"]["provenance_policy"]
         if not c.smoke and any(
             variant[key] != value for key, value in values.items() if key not in ("method", "objective")
         ):
@@ -141,6 +145,16 @@ def load_config(recipe: str, overrides=(), *, experiments=None, all_experiments=
 
 
 def validate(c: Config) -> None:
+    if c.model["provenance_policy"] not in ("report", "require_train_only"):
+        raise ValueError("model.provenance_policy must be report or require_train_only")
+    if (
+        not isinstance(c.runner["oom_retries"], int)
+        or c.runner["oom_retries"] < 0
+        or c.runner["min_free_gb"] < 0
+    ):
+        raise ValueError("Operational retry/reserve settings must be nonnegative")
+    if not 0 < c.hardware["memory_fraction"] <= 1:
+        raise ValueError("hardware.memory_fraction must be in (0,1]")
     if c.model["pretraining_exposure"] not in ("unknown", "train_only", "train_test"):
         raise ValueError("Declare model.pretraining_exposure as unknown, train_only or train_test")
     if c.seed != 0:
