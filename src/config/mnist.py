@@ -121,7 +121,7 @@ def load_config(recipe: str, overrides=(), *, experiments=None, all_experiments=
     for name in c.experiments:
         if name == c.experiment:
             continue
-        variant = compose_recipe(f"train_midtrain_mnist_{name}", overrides)
+        variant = compose_recipe(f"train_mnist_{name}", overrides)
         spec = experiment_spec(variant)
         if spec["id"] != name:
             raise ValueError(f"Recipe for {name} selected a different objective")

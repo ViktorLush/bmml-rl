@@ -78,11 +78,7 @@ def _snapshot(values):
         ):
             # Migrate older worker snapshots using the operational and reporting
             # settings of their recipe. Preserve all saved science fields.
-            recipe = (
-                "smoke_mnist_grpo_class"
-                if values["smoke"]
-                else f"train_midtrain_mnist_{values['experiment']}"
-            )
+            recipe = "smoke_mnist_grpo_class" if values["smoke"] else f"train_mnist_{values['experiment']}"
             policy = load_config(recipe)
             values["model"].setdefault("provenance_policy", policy.model["provenance_policy"])
             values["runner"] = {**policy.runner, **values["runner"]}
@@ -92,7 +88,7 @@ def _snapshot(values):
     # v0.2 snapshots stored the method name and scientifically relevant numeric
     # settings, with the frozen conditional architecture represented by flags.
     selected = values["experiment"]
-    recipe = "smoke_mnist_grpo_class" if values["smoke"] else f"train_midtrain_mnist_{selected}"
+    recipe = "smoke_mnist_grpo_class" if values["smoke"] else f"train_mnist_{selected}"
     if not values["model"].pop("conditional") or not values["discriminator"].pop("conditional"):
         raise ValueError("Unsupported unconditional MNIST snapshot")
     values["hardware"].pop("require_two_gpus")
@@ -127,7 +123,7 @@ def _configuration(args):
             recipe = "smoke_mnist_grpo_class"
         elif path.parent.name == "experiments":
             selected = path.stem
-        elif path.stem.startswith(("train_midtrain_", "smoke_mnist_")):
+        elif path.stem.startswith(("train_", "smoke_mnist_")):
             recipe = path.stem
         else:
             values = yaml.safe_load(path.read_text())
@@ -161,7 +157,7 @@ def _configuration(args):
         return saved if args.all else saved.for_experiment(selected or saved.experiment)
 
     if selected and not args.all and not recipe.startswith("smoke_mnist_"):
-        recipe = f"train_midtrain_mnist_{selected}"
+        recipe = f"train_mnist_{selected}"
     config = load_config(
         recipe,
         overrides,
@@ -178,7 +174,7 @@ def main(argv=None):
     parser.add_argument(
         "stage", choices=["audit", "prepare", "train", "evaluate", "report", "export", "worker"]
     )
-    parser.add_argument("-cn", "--config-name", default="train_midtrain_mnist_grpo_class")
+    parser.add_argument("-cn", "--config-name", default="train_mnist_grpo_class")
     parser.add_argument("--config", action="append", default=[], help="Legacy input file or saved snapshot")
     parser.add_argument("--set", dest="overrides", action="append", default=[])
     parser.add_argument("--experiment")

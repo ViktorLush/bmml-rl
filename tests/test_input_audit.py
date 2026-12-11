@@ -15,7 +15,7 @@ from distributional_rl.runtime.provenance import audit_pretraining
 def test_exact_symmetric_default_matrix_and_notebook():
     import nbformat
 
-    c = load_config("train_midtrain_mnist_grpo_class", all_experiments=True)
+    c = load_config("train_mnist_grpo_class", all_experiments=True)
     rewards = [
         ("class", "class"),
         ("disc", "disc"),
@@ -32,7 +32,7 @@ def test_exact_symmetric_default_matrix_and_notebook():
     path = Path(__file__).resolve().parents[1] / "notebooks/run_experiments.ipynb"
     notebook = nbformat.read(path, as_version=4)
     commands = "\n".join(cell.source for cell in notebook.cells if cell.cell_type == "code")
-    assert "train_midtrain_mnist_" in commands
+    assert "train_mnist_" in commands
     assert "--all" in commands
     assert "prepare_dataset(" not in commands and "run_pretraining(" not in commands
 

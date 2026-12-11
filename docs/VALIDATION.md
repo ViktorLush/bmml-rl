@@ -2,14 +2,15 @@
 
 ## Composed recipes on the project server
 
-The installed wheel was exercised on av-ml-3 with the current MNIST audit and reporting protocol. All 37 public recipes and both test fixtures compose from the packaged YAMLs. The Kaggle notebook test runs its Bash argument expansion and checks all six commands against the installed CLI.
+The installed wheel was exercised on av-ml-3 with the current MNIST audit and reporting protocol. All 37 public recipes and both test fixtures resolve to the same values as in `db5f243` after the rename. The Kaggle notebook test runs its Bash argument expansion and checks all six commands against the installed CLI.
 
 | Check | Result |
 |---|---|
-| Installed wheel, Python 3.11.18 with CUDA | 131 passed, one optional comparison skipped because the external `imagenet64_rl.soc_am.pipeline` module was unavailable. |
-| Installed wheel, Python 3.13.14 on CPU | 129 passed, three skipped. The two additional tests require CUDA and passed in the Python 3.11 run. |
+| Installed wheel, Python 3.11.18 with CUDA | 132 passed, one optional comparison skipped because the external `imagenet64_rl.soc_am.pipeline` module was unavailable. |
+| Installed wheel, Python 3.13.14 on CPU | 130 passed, three skipped. The two additional tests require CUDA and passed in the Python 3.11 run. |
 | MNIST console commands | On a synthetic CPU fixture, `bmml-train`, `bmml-evaluate` and `bmml-metrics` ran consecutively. A GRPO worker completed two iterations and four updates. All 24 distribution metrics computed on saved samples agreed with the online evaluation (absolute tolerance 1e-8, relative tolerance 1e-9). |
 | MNIST resume from v0.2 | GRPO-class and AM-MMD resumed from iteration 1 to 2. Each matched the original continuation on all 65 policy tensors, AdamW state, per-sample rewards and non-timing logs. Exported safetensors matched byte for byte. |
+| MNIST resume after the recipe rename | The new wheel resumed GRPO-MMD and AM-MMD checkpoints from `db5f243` at iteration 1. Both matched uninterrupted controls at iteration 2 on all 65 policy tensors, AdamW state, individual rewards and exported safetensors. Rescoring a previous GRPO-class run reproduced all 24 distribution metrics. |
 | Wallaby training and evaluation | U-ViT-M/4, DINOv2 and EVA-02 on NVIDIA L40, using the official weights and the named 1000/300 split. One iteration with four rollouts, 100 diffusion steps and eight sampled training times performed one AM update and two GRPO updates. |
 | Wallaby saved samples | Both mixed class + MMD recipes reproduced the online metrics during paired re-evaluation and offline scoring. Class probabilities, MMD², Gaussian feature KL and nearest-neighbour distances agreed within an absolute or relative tolerance of 1e-6. |
 | U-ViT weight migration | On two inputs, forward outputs and input gradients matched the authors’ model bit for bit with gradient checkpointing enabled and disabled. |

@@ -60,7 +60,7 @@ Replace the example input paths in the second cell. The default matrix pairs GRP
 %%bash
 set -euo pipefail
 args=(
-    -cn train_midtrain_mnist_grpo_class --all
+    -cn train_mnist_grpo_class --all
     --set data.path=/kaggle/input/my-mnist/mnist.npz
     --set backbone.pretrained_path=/kaggle/input/my-ddpm/pipeline
     --set run.output=/kaggle/working/results
@@ -139,7 +139,7 @@ resume. The compact ZIP intentionally lacks optimizer states and cannot resume R
 To regenerate plots and the report after moving a complete results directory, select the original recipe and point it at the restored artifacts.
 
 ```bash
-mnist-ft report -cn train_midtrain_mnist_grpo_class --all \
+mnist-ft report -cn train_mnist_grpo_class --all \
   --set run.output=/kaggle/working/results \
   --set data.path=null --set backbone.pretrained_path=null
 ```

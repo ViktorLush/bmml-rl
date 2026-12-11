@@ -56,7 +56,7 @@ def _calculate(expression):
 
 
 def recipe_names(*, include_fixtures: bool = False) -> list[str]:
-    prefixes = ("train_midtrain_", "smoke_") if include_fixtures else ("train_midtrain_",)
+    prefixes = ("train_", "smoke_") if include_fixtures else ("train_",)
     return sorted(
         path.name.removesuffix(".yaml")
         for path in files(__package__).iterdir()

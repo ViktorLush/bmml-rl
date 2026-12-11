@@ -19,19 +19,19 @@ def experiment_spec(name: str) -> dict:
         return _spec(name)
     if not isinstance(name, str) or not name:
         raise ValueError("Invalid experiment identifier")
-    spec = _spec(compose_recipe(f"train_midtrain_mnist_{name}"))
+    spec = _spec(compose_recipe(f"train_mnist_{name}"))
     validate_spec(name, spec)
     return spec
 
 
 def load_config(paths=(), overrides=(), **recipe_options) -> Config:
     """Accept legacy lists of YAML overlays or a modern named training recipe."""
-    if isinstance(paths, str) and paths.startswith(("train_midtrain_", "smoke_mnist_")):
+    if isinstance(paths, str) and paths.startswith(("train_", "smoke_mnist_")):
         return _load(paths, overrides, **recipe_options)
     if isinstance(paths, (str, Path)):
         paths = [paths]
     fields = {}
-    recipe = "train_midtrain_mnist_grpo_class"
+    recipe = "train_mnist_grpo_class"
     saved = None
     for filename in paths:
         path = Path(filename)
@@ -61,7 +61,7 @@ def load_config(paths=(), overrides=(), **recipe_options) -> Config:
 
     selected = fields.pop("experiment", None)
     if selected and not recipe.startswith("smoke_"):
-        recipe = f"train_midtrain_mnist_{selected}"
+        recipe = f"train_mnist_{selected}"
     methods = {}
     args = []
     for key, value in fields.items():

@@ -22,6 +22,6 @@ Kaggle Inputs. Generated datasets, models, optimizer states and results are igno
 
 **Legacy data leakage:** these historical conditional weights were pretrained on
 the 70,000-image official train+test union. Their model hash is pinned in
-`src/distributional_rl/runtime/known_reference.json`. The input audit reports known test exposure;
+`src/runtime/known_reference.json`. The input audit reports known test exposure;
 they must not be described as a leakage-free source. `require_train_only` refuses
 them before fitting auxiliaries. The suite does not retrain or modify input weights.

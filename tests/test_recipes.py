@@ -16,13 +16,13 @@ def test_training_matrix_covers_task_only_distribution_only_and_regularization()
     for dataset in ("mnist", "imagenet"):
         for method in ("grpo", "am"):
             for objective in ("class", "disc", "mmd", "gkl", "class_disc", "class_mmd", "class_gkl"):
-                assert f"train_midtrain_{dataset}_{method}_{objective}" in public
-        assert f"train_midtrain_{dataset}_sft" in public
-    assert "train_midtrain_imagenet_grpo_catkl" in public
-    assert "train_midtrain_mnist_grpo_class_disc_003" in public
-    assert "train_midtrain_mnist_grpo_class_disc_010" in public
-    assert "train_midtrain_mnist_am_class_disc_003" in public
-    assert "train_midtrain_mnist_am_class_disc_010" in public
+                assert f"train_{dataset}_{method}_{objective}" in public
+        assert f"train_{dataset}_sft" in public
+    assert "train_imagenet_grpo_catkl" in public
+    assert "train_mnist_grpo_class_disc_003" in public
+    assert "train_mnist_grpo_class_disc_010" in public
+    assert "train_mnist_am_class_disc_003" in public
+    assert "train_mnist_am_class_disc_010" in public
     assert all(not name.startswith("smoke_") for name in public)
 
 
@@ -47,7 +47,7 @@ def test_entry_composes_its_named_dataset_method_and_objective(name):
     assert all("override " not in str(choice) for choice in entry["defaults"])
     assert any(isinstance(choice, dict) and "backbone" in choice for choice in entry["defaults"])
     cfg = compose_recipe(name)
-    dataset, identifier = name.removeprefix("train_midtrain_").removeprefix("smoke_").split("_", 1)
+    dataset, identifier = name.removeprefix("train_").removeprefix("smoke_").split("_", 1)
     assert cfg["data"]["name"] == dataset
     assert cfg["backbone"]["name"] == {"mnist": "conditional_ddpm", "imagenet": "uvit_m4"}[dataset]
     method = cfg["method"]["name"]
@@ -69,8 +69,8 @@ def test_entry_composes_its_named_dataset_method_and_objective(name):
 
 
 def test_mnist_provenance_policy_and_overnight_defaults():
-    default = compose_recipe("train_midtrain_mnist_grpo_class")
-    verified = compose_recipe("train_midtrain_mnist_train_only_grpo_class")
+    default = compose_recipe("train_mnist_grpo_class")
+    verified = compose_recipe("train_mnist_train_only_grpo_class")
     assert verified["backbone"].pop("provenance_policy") == "require_train_only"
     assert default["backbone"].pop("provenance_policy") == "report"
     assert verified == default
@@ -83,8 +83,8 @@ def test_mnist_provenance_policy_and_overnight_defaults():
 
 
 def test_prepared_classifiers_match_the_production_training_signature():
-    baseline = compose_recipe("train_midtrain_mnist_am_mmd")
-    reuse = compose_recipe("train_midtrain_mnist_prepared_classifiers_am_mmd")
+    baseline = compose_recipe("train_mnist_am_mmd")
+    reuse = compose_recipe("train_mnist_prepared_classifiers_am_mmd")
     assert reuse["classifier"].pop("artifacts") == f"{baseline['run']['output']}/shared"
     assert baseline["classifier"].pop("artifacts") is None
     assert baseline["classifier"] == reuse["classifier"]
@@ -92,7 +92,7 @@ def test_prepared_classifiers_match_the_production_training_signature():
 
 
 def test_overrides_are_scoped_to_one_composition():
-    name = "train_midtrain_mnist_am_mmd"
+    name = "train_mnist_am_mmd"
     custom = compose_recipe(name, ["data.path=/mnt/mnist.npz", "training.iterations=37"])
     assert custom["data"]["path"] == "/mnt/mnist.npz"
     assert custom["training"]["iterations"] == 37
@@ -100,16 +100,14 @@ def test_overrides_are_scoped_to_one_composition():
     assert "smoke: False\n" in snapshot
     assert yaml.safe_load(snapshot) == custom
     assert compose_recipe(name)["training"]["iterations"] == 500
-    assert (
-        compose_recipe("train_midtrain_mnist_grpo_class_disc_003")["objective"]["distribution_weight"] == 0.03
-    )
+    assert compose_recipe("train_mnist_grpo_class_disc_003")["objective"]["distribution_weight"] == 0.03
     for invalid in ("training.unknown=3", "+training.unknown=3", "override objective=mmd"):
         with pytest.raises(ValueError):
             compose_recipe(name, [invalid])
 
 
 def test_main_arithmetic_resolver():
-    compose_recipe("train_midtrain_mnist_grpo_class")
+    compose_recipe("train_mnist_grpo_class")
     scalar = OmegaConf.create({"n": 5, "value": "${arithmetic:'((${n} + 1) * 2 ** 3 - 1) // 2 % 7 / 4'}"})
     assert scalar.value == ((5 + 1) * 2**3 - 1) // 2 % 7 / 4
     with pytest.raises(ValueError):

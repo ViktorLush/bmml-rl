@@ -20,12 +20,18 @@ mnist-ft = "distributional_rl.mnist_cli:main"
 bmml-train = "distributional_rl.cli:train"
 bmml-evaluate = "distributional_rl.cli:evaluate"
 bmml-metrics = "distributional_rl.cli:metrics"
+[tool.setuptools]
+packages = [
+  "distributional_rl", "distributional_rl.config", "distributional_rl.data",
+  "distributional_rl.evaluation", "distributional_rl.methods", "distributional_rl.metrics",
+  "distributional_rl.models", "distributional_rl.reporting", "distributional_rl.rewards",
+  "distributional_rl.runtime", "distributional_rl.samplers", "distributional_rl.training",
+  "configs", "mnist_ft",
+]
 [tool.setuptools.package-dir]
-"" = "src"
+distributional_rl = "src"
+configs = "src/configs"
 mnist_ft = "compat/mnist_ft"
-[tool.setuptools.packages.find]
-where = ["src", "compat"]
-namespaces = false
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 [tool.ruff]

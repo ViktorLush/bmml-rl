@@ -24,8 +24,8 @@ def make_config(
     classifier_artifacts=None,
 ):
     # Notebooks from v0.2 supplied the repository root as the first argument.
-    if (Path(recipe) / "src/distributional_rl").is_dir():
-        recipe = "train_midtrain_mnist_grpo_class"
+    if (Path(recipe) / "src/configs").is_dir():
+        recipe = "train_mnist_grpo_class"
     c = load_config(recipe, experiments=experiments, all_experiments=True)
     c.data["path"] = str(Path(dataset_path).resolve())
     c.model["pretrained_path"] = str(Path(pretrained_path).resolve())

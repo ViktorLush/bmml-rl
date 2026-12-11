@@ -144,7 +144,7 @@ def verify_protocol(config, manifest):
             migration["source_hash"],
             migration["audited_source_hash"],
             migration["composed_source_hash"],
-            migration["merged_source_hash"],
+            *migration["compatible_protocol_hashes"],
         )
         if installed != migration["refactored_hash"] or saved not in supported:
             raise ValueError("Scientific implementation changed; use a fresh results directory")

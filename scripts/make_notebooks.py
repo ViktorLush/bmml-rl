@@ -26,7 +26,7 @@ set -euo pipefail
 dataset=/kaggle/input/your-mnist-dataset/mnist_train_test_p0.80_sigma0.35_seed42.npz
 checkpoint=/kaggle/input/your-conditional-ddpm/pipeline
 output=/kaggle/working/results
-recipe=train_midtrain_mnist_grpo_class
+recipe=train_mnist_grpo_class
 
 args=(-cn "$recipe" --all
       --set "data.path=$dataset" --set "backbone.pretrained_path=$checkpoint"

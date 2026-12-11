@@ -36,7 +36,7 @@ once against pretrained negatives and shared across all runs/lambdas.
 
 ## Reuse prepared classifiers
 
-`train_midtrain_mnist_prepared_classifiers_am_mmd` uses the classifiers from an earlier preparation with matching dataset, split and training settings. The default source is `results/shared`. For a preparation produced by the example in the main README, pass `classifier.artifacts=results/mnist/shared` with the same `data.path` and `backbone.pretrained_path`. The reuse recipe writes its own run to `results/imported_classifiers`.
+`train_mnist_prepared_classifiers_am_mmd` uses the classifiers from an earlier preparation with matching dataset, split and training settings. The default source is `results/shared`. For a preparation produced by the example in the main README, pass `classifier.artifacts=results/mnist/shared` with the same `data.path` and `backbone.pretrained_path`. The reuse recipe writes its own run to `results/imported_classifiers`.
 
 ## Resume and process isolation
 

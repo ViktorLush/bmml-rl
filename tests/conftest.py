@@ -17,11 +17,9 @@ def smoke_config():
     from configs import recipe_names
 
     names = [
-        name.removeprefix("train_midtrain_mnist_")
+        name.removeprefix("train_mnist_")
         for name in recipe_names()
-        if name.startswith(
-            ("train_midtrain_mnist_grpo_", "train_midtrain_mnist_am_", "train_midtrain_mnist_sft")
-        )
+        if name.startswith(("train_mnist_grpo_", "train_mnist_am_", "train_mnist_sft"))
     ]
     return load_config("smoke_mnist_grpo_class", experiments=names)
 

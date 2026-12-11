@@ -50,7 +50,7 @@ from distributional_rl.training.imagenet import run_method
 
 
 def fixture_config(**changes):
-    return replace(config.build_config(compose_recipe("train_midtrain_imagenet_grpo_mmd")), **changes)
+    return replace(config.build_config(compose_recipe("train_imagenet_grpo_mmd")), **changes)
 
 
 torch.set_num_threads(2)
@@ -775,7 +775,7 @@ def test_wallaby_public_training_and_evaluation(tmp_path, monkeypatch, method):
     split = tmp_path / "split.json"
     split.write_text(json.dumps({"train": names[:8], "holdout": names[8:]}))
 
-    recipe = compose_recipe(f"train_midtrain_imagenet_{method}_class_mmd")
+    recipe = compose_recipe(f"train_imagenet_{method}_class_mmd")
     recipe["data"].update(path=str(root), split_file=str(split))
     recipe["backbone"]["architecture"].update(patch_size=16, depth=2, embed_dim=16, num_heads=2)
     checkpoint = tmp_path / "uvit.pt"
