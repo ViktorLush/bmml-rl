@@ -517,7 +517,7 @@ def generate_figures(c, tables):
             )
         ax.set_xlabel("Conditional MNIST feature FD")
         ax.set_ylabel("Independent conditioning accuracy")
-        ax.legend()
+        ax.legend(loc="upper left", bbox_to_anchor=(1.02, 1), borderaxespad=0)
         save_figure(
             c,
             fig,

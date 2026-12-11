@@ -58,6 +58,10 @@ by the active branch. The current pipeline reads supplied Kaggle Inputs.
 
 ## Concurrent repository updates
 
+Commits `ba5e837` and `2890e76` were also preserved during the automatic Kaggle
+suite update, including the independent ImageNet64 notebook/source/split and tests.
+Its test file received Ruff formatting; its scientific implementation was retained.
+
 Remote commits `c169655`, `f52b2e0` and `18ed7d2` arrived during the refactor.
 Their ImageNet64/DINO head and Wallaby preparation/download utilities are retained
 outside the MNIST suite. Merge integration added two missing encoder imports,
