@@ -315,33 +315,8 @@ Symbol & Meaning \\
 \end{frame}
 \begin{frame}{Noisy MNIST and the Clean Reward Data}
 \centering
-\includegraphics[width=.98\textwidth,height=5.2cm,keepaspectratio]{figures/dataset.pdf}\slidecaption{80\% corrupted, $\sigma=0.35$. Fine-tuning uses 11,200 originally clean images.}
-\note{Unconditional DDPM UNet with 1.07M parameters, pretrained on 70000 MNIST images of which 80\% were corrupted. The task is to turn this noisy generator into a clean one. The held-out clean images overlap the pretraining data, so they test denoising and not generalization. Rewards act on 36 features: a frozen small CNN classifier (32) and 4 handcrafted noise features. Metrics: MMD squared with RBF kernels and a Gaussian feature KL between 512 generated and held-out clean features.}
-\end{frame}
-\begin{frame}{ImageNet64: Open Classifiers as a Class Reward}
-\centering
-\small
-\begin{tabular}{lcc}
-\toprule
-Classifier & Top-1 on real & Top-1 on fakes \\
-\midrule
-Our ResNet50 V2 & 0.537 & -- \\
-OpenAI guided-diffusion, 64$\times$64 & 0.568 & 0.460 \\
-ConvNeXt-L & 0.685 & 0.459 \\
-EfficientNetV2-XL & 0.729 & 0.483 \\
-EVA-02-Base & 0.763 & 0.506 \\
-EVA-02-Large & \best{0.819} & 0.505 \\
-\bottomrule
-\end{tabular}
-\slidecaption{Top-1 accuracy on 10000 validation images and on 4000 fakes of the base model.}
-\note{Fakes of the base model are generated with the DDIM sampler. The best classifiers reach 0.82 on real images and 0.51 on fakes of the base model.}
-\end{frame}
-
-% Results-2 MNIST suite.
-\begin{frame}{MNIST as a Controlled Testbed}
-\centering
-\includegraphics[width=.92\textwidth,height=2.55cm,keepaspectratio]{figures/results2_dataset_clean_noisy.pdf}
-\vspace{1.5mm}
+\includegraphics[width=.98\textwidth,height=3.55cm,keepaspectratio]{figures/dataset.pdf}
+\vspace{1.2mm}
 \begin{tikzpicture}[
   font=\scriptsize,
   box/.style={draw, align=center, inner sep=2.5pt, text width=2.45cm, minimum height=0.78cm},
@@ -355,10 +330,11 @@ EVA-02-Large & \best{0.819} & 0.505 \\
  \draw[arr] (model) -- (rl);
  \draw[arr] (rl) -- (eval);
 \end{tikzpicture}
-\slidecaption{Clean and noisy training observations, alternating. The generator is trained on the mixture. Fine-tuning is asked to recover the clean conditional law of digits 5--9. The official test is used only for evaluation.}
- \note{Eighty percent of the 70\,000 images were replaced by Gaussian noise of standard deviation 0.35 and then clipped. The conditional DDPM was pretrained on the training sources only, so it has learned the noisy mixture. The reward and the reported metrics then look at digits 5 through 9. The pictures are the saved clean-versus-noisy sheet, not a selection of easy digits. This is a controlled test of the method, not the target domain.}
+\slidecaption{The generator is trained on the mixture. Fine-tuning is asked to recover the clean conditional law of digits 5--9.}
+\note{The figure shows noisy input, the clean original, and the clean images used as reward data. Pretraining uses the 60\,000 training images: 12\,016 were originally clean, split into 9\,613 fit and 2\,403 validation. The official test is the evaluation reference only.}
 \end{frame}
 
+% Results-2 MNIST suite.
 \begin{frame}{Experimental Design}
 \centering
 \small
@@ -375,38 +351,32 @@ C\,+\,0.1D, stronger guidance & GRPO-C+0.1D & AM-C+0.1D \\
 MMD, first variation & GRPO-MMD & AM-MMD \\
 \bottomrule
 \end{tabular}
-\slidecaption{C scores the requested class. D is a frozen logit against the pretrained model. MMD scores the current law against clean training features. Every reward is divided by a scale fixed on the base model. One pretrained DDPM, 500 iterations, 64 rollouts, 100 sampling steps, one seed.}
+\slidecaption{One conditional DDPM for every run. Reference KL weight $\beta=0.1$. MMD statistics use 512 generations and are refreshed every 5 iterations. GRPO and AM share the rollout of 64 images; AM spends more compute on each iteration.}
  \note{The ten runs are the same two optimizers crossed with five rewards. Classifier-only asks only for the requested digit. Discriminator-only uses the frozen conditional logit and no class term. The two mixed runs keep the class term and add the logit with weight 0.03 or 0.1, after both terms have been divided by their base-model standard deviations: 0.512 for the class term, 3.611 for the logit, and 0.234 for MMD. MMD has no class term. Nothing here is an online discriminator. The shared sampler is a 100-step stochastic DDPM, and every run starts from the same verified train-only checkpoint.}
 \end{frame}
 
-\begin{frame}{Evaluation Metrics}
-\centering
-\small
-\setlength{\tabcolsep}{6pt}
-\renewcommand{\arraystretch}{1.15}
-\begin{tabular}{lp{8.6cm}}
-\toprule
-Aspect & What is measured \\
-\midrule
-Task & Accuracy of a held-out classifier on the requested class \\
-Alignment & Conditional feature FD and conditional MMD$^2$ \\
-Diversity & Within-class diversity ratio in the same features \\
-Corruption & Fraction of images above a background-energy threshold \\
-\bottomrule
-\end{tabular}
-\slidecaption{Features are 32 dimensions from the evaluation network plus four noise features. Feature FD is a distance in that space. It is not Inception FID. A high class accuracy does not imply that the generated law matches the clean data.}
- \note{The evaluation classifier is a second network, trained on the same clean training images with a different initialization. It never enters the reward. Conditional metrics are computed inside each requested class against clean official-test images of that class. The diversity ratio compares pairwise distances inside a class with the real images of that class. The noisy-background fraction is a proxy from an energy threshold fit on internal training images, not a hand label. All numbers below are from the iteration-500 evaluation of 512 images, seed 81023.}
+\begin{frame}{Conditional Diversity Ratio}
+\[
+ d(Z)=\operatorname{mean}_{i<j}\|z_i-z_j\|_2,
+ \qquad
+ \rho_c=\frac{d(Z_c)}{d(Y_c)},
+ \qquad
+ \rho=\frac15\sum_{c=5}^{9}\rho_c
+\]
+\slidecaption{The target is $\rho\to 1$, not a larger value. $\rho>1$ is allowed and means a wider feature spread. Residual noise can raise $\rho$. Features are 32 classifier coordinates plus 4 noise coordinates.}
+ \note{For each requested class, the numerator is the mean Euclidean distance between pairs of generated feature vectors, and the denominator is the same quantity on the real images of that class. The reported conditional ratio is the unweighted mean of the five class ratios. A value above one is not a failure by itself: the samples can be more spread out than the real class, including because noise remains in the image.}
 \end{frame}
 
 \begin{frame}{Quantitative Results at Iteration 500}
 \centering
 \scriptsize
-\setlength{\tabcolsep}{3.2pt}
-\renewcommand{\arraystretch}{1.02}
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.05}
 \begin{tabular}{lccccc}
 \toprule
-Method & Accuracy & Cond.\ FD & Cond.\ MMD$^2$ & Diversity & Noisy \\
+Method & Accuracy $\uparrow$ & cFD $\downarrow$ & cMMD$^2$ $\downarrow$ & Diversity $\to 1$ & Noise $\downarrow$ \\
 \midrule
+Real vs real & --- & 1.107 & 0.0004 & 1.002 & --- \\
 Pretrained & 0.959 & 20.42 & 0.289 & 0.905 & 0.807 \\
 GRPO-C & \best{0.998} & 6.20 & 0.096 & 0.728 & 0.006 \\
 GRPO-D & 0.871 & 11.92 & 0.167 & 0.897 & 0.006 \\
@@ -420,22 +390,41 @@ AM-C+0.1D & 0.994 & 11.78 & 0.127 & 0.966 & 0.541 \\
 AM-MMD & 0.977 & 5.30 & 0.032 & 1.046 & 0.273 \\
 \bottomrule
 \end{tabular}
-\slidecaption{Fixed budget, one seed, 512 images. GRPO-C reaches the class score and loses diversity. GRPO-MMD has the lowest conditional FD and MMD$^2$. Among the AM runs, AM-D has the lowest conditional FD. Bold marks those three facts, not a selected checkpoint.}
- \note{Read the row, not a single column. GRPO-C moves accuracy from 0.959 to 0.998 and the noisy fraction from 0.807 to 0.006, while the diversity ratio falls from 0.905 to 0.728. Adding the frozen logit at 0.03 or 0.1 does not improve the final conditional FD of GRPO-C: 6.20, 7.73, and 9.50. GRPO-D lowers accuracy to 0.871 and finishes at conditional FD 11.92. AM-C barely leaves the noisy base: conditional FD 17.90 and noisy fraction 0.754, despite accuracy 0.990. AM-D is the AM run that moves, to conditional FD 4.18. GRPO-MMD finishes at 1.52 and 0.008, with diversity 0.969 and accuracy 0.951, slightly below the pretrained accuracy. A finite-sample real-versus-real conditional FD on 510 images is 1.11, so 1.52 is close to that floor and is not a claim of exact recovery.}
+\slidecaption{Real vs real is a finite-sample comparison of two real draws, not a strict lower bound. Iteration 500, one seed.}
+ \note{Iteration 500, one seed, 512 images. GRPO-C moves accuracy from 0.959 to 0.998 and the noisy fraction from 0.807 to 0.006. Adding the frozen logit at 0.03 or 0.1 does not improve the final conditional FD of GRPO-C: 6.20, 7.73, and 9.50. GRPO-D finishes at conditional FD 11.92 and accuracy 0.871. AM-C stays near the noisy base: conditional FD 17.90 and noisy fraction 0.754. AM-D reaches conditional FD 4.18. GRPO-MMD finishes at 1.52 and 0.008. A finite-sample real-versus-real conditional FD on 510 images is 1.11.}
 \end{frame}
 
 \begin{frame}{Learning Dynamics}
 \centering
-\includegraphics[width=\textwidth,height=5.15cm,keepaspectratio]{figures/results2_dynamics.pdf}
-\slidecaption{Logged every 20 iterations. GRPO-C improves, then the conditional FD rises again. Frozen-logit runs drop quickly and then degrade. GRPO-MMD stays low. These curves are not used to pick a checkpoint. The reported model is iteration 500.}
- \note{Four runs are enough for the comparison. GRPO-C reaches a conditional FD of 2.47 at iteration 200 and is back at 6.20 at iteration 500, while its diversity ratio falls from about 0.96 near iteration 100 to 0.73 at the end. GRPO-D reaches 1.66 at iteration 40 and finishes at 11.92. Its frozen logit keeps rising, from about minus 6.6 to about plus 4, after the distribution distance has already turned up. AM-D also improves immediately, to 1.34 at iteration 20, and finishes at 4.18, so the same frozen reward does not have the same late path under the two optimizers. GRPO-MMD reaches 1.24 at iteration 200 and is still 1.52 at iteration 500. Do not treat the early minima as chosen models: the protocol saves iteration 500, and the reference of these curves is the official test.}
+\includegraphics[width=\textwidth,height=4.85cm,keepaspectratio]{figures/results2_dynamics_2x2.pdf}
+\slidecaption{Top: proxy rewards, with a 10-iteration average. Bottom: conditional FD at the raw 20-iteration evaluations. Reward maximization does not guarantee distribution alignment.}
+\end{frame}
+
+\begin{frame}{Task--Distribution Trade-off}
+\centering
+\includegraphics[width=.78\textwidth,height=4.7cm,keepaspectratio]{figures/results2_tradeoff.pdf}
+\slidecaption{Circles: GRPO. Squares: AM. Diamond: pretrained. Frozen $D$ lowers final cFD for AM relative to AM-C, and raises it for GRPO relative to GRPO-C. GRPO-MMD is closest to the data and is not the most accurate.}
 \end{frame}
 
 \begin{frame}{Qualitative Results}
 \centering
-\includegraphics[width=\textwidth,height=4.15cm,keepaspectratio]{figures/results2_paired_subset.pdf}
-\slidecaption{First ten evaluation images, same requested classes and the same noise stream. All ten runs finished. Class accuracy does not imply distribution alignment. Distribution-dependent rewards recover more of the clean law, and the path depends on the optimizer.}
+\includegraphics[width=\textwidth,height=5.15cm,keepaspectratio]{figures/results2_paired_subset.pdf}
+\slidecaption{Same requested classes and the same noise stream. No image was selected by hand.}
  \note{Each column is one shared draw. The header is the requested class: 5 through 9, then 5 through 9 again. Pretrained and AM-C are still noisy. GRPO-C is clean and, on several digits, more uniform than GRPO-MMD. AM-D is clean without the class reward. GRPO-MMD keeps stroke variation that GRPO-C has started to lose. That is the same split as the table: task success, distribution alignment, and the fact that GRPO and adjoint matching do not follow the same trajectory under one reward. One seed, so this is a proof of concept on MNIST, not a ranking beyond this budget.}
+\end{frame}
+
+\begin{frame}{MNIST Takeaways}
+\centering
+\small
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{@{}l p{9.4cm}@{}}
+\toprule
+H1 & Supported: a distributional reward moves the law toward the clean data. \\
+H2 & Partial, and it depends on the optimizer. Frozen $D$ helps AM and not GRPO. \\
+H3 & Preliminary: the same rewards run under both GRPO and AM on this MNIST task. \\
+\bottomrule
+\end{tabular}
+\slidecaption{One seed. No clean supervised baseline and no class-plus-MMD arm in this series. GRPO and AM do not have the same compute budget.}
 \end{frame}
 
 \begin{frame}{References}
@@ -472,6 +461,25 @@ Real images & $+7.46$ & 529.1 & 52.40 \\
 \end{tabular}
 \slidecaption{DDIM sampler, 1024 generated against 1024 real images. The real row is the floor between two real samples.}
 \note{The model closed 47\% of the FD gap to the floor and 67\% of the FID gap in 300 steps. The colour statistics moved away from the real means: saturation fell from 0.288 to 0.242 against 0.307 for real images, and brightness rose from 0.465 to 0.477 against 0.455. Sharpness is unchanged at 0.059. Under the Euler-Maruyama sampler, which is not used for training, the images did not change: FD 850.3 to 842.2, FID 81.75 to 83.04, reward $+9.90$ to $+11.38$. One evaluation inside the run.}
+\end{frame}
+
+\begin{frame}{Backup: ImageNet64, Open Classifiers as a Class Reward}
+\centering
+\small
+\begin{tabular}{lcc}
+\toprule
+Classifier & Top-1 on real & Top-1 on fakes \\
+\midrule
+Our ResNet50 V2 & 0.537 & -- \\
+OpenAI guided-diffusion, 64$\times$64 & 0.568 & 0.460 \\
+ConvNeXt-L & 0.685 & 0.459 \\
+EfficientNetV2-XL & 0.729 & 0.483 \\
+EVA-02-Base & 0.763 & 0.506 \\
+EVA-02-Large & \best{0.819} & 0.505 \\
+\bottomrule
+\end{tabular}
+\slidecaption{Top-1 accuracy on 10000 validation images and on 4000 fakes of the base model.}
+\note{Fakes of the base model are generated with the DDIM sampler. The best classifiers reach 0.82 on real images and 0.51 on fakes of the base model.}
 \end{frame}
 
 \begin{frame}[t]{Backup: Two Tilts}
@@ -658,20 +666,39 @@ Evaluation images, seed, schedule & 512, 81023, every 20 iterations \\
  \note{GRPO therefore makes 1000 optimizer updates and adjoint matching makes 500. Equal iterations are not equal updates or equal wall time. The class reward is the log probability of the requested label. The logit estimates a feature-space ratio against the pretrained conditional law, not against the current generator. MMD uses clean training features of classes 5 through 9 and a lagged buffer of the current policy. Official test images are the evaluation reference. They are not used to choose the checkpoint.}
 \end{frame}
 
-\begin{frame}{Backup: MNIST Class Reward and Wall Time}
+\begin{frame}{Backup: Combined Reward}
 \centering
-\includegraphics[width=.98\textwidth,height=3.15cm,keepaspectratio]{figures/results2_calibrated_task.pdf}
-\vspace{1mm}
-\scriptsize
-\setlength{\tabcolsep}{3pt}
-\begin{tabular}{lrrrrr}
+\includegraphics[width=\textwidth,height=5.1cm,keepaspectratio]{figures/results2_combined_reward.pdf}
+\slidecaption{A 10-iteration average. Each panel has its own scale.}
+\end{frame}
+
+\begin{frame}{Backup: Raw Distributional Reward}
+\centering
+\includegraphics[width=\textwidth,height=4.6cm,keepaspectratio]{figures/results2_raw_distribution.pdf}
+\slidecaption{A 10-iteration average. Discriminator rewards and MMD are on separate scales.}
+\end{frame}
+
+\begin{frame}{Backup: Discriminator and Compute}
+\centering
+\small
+\begin{tabular}{lcccc}
 \toprule
- & GRPO-C & GRPO-D & GRPO-MMD & AM-C & AM-D \\
+ & Accuracy & AUC & Real logit & Fake logit \\
 \midrule
-Wall time, s & 3609 & 3588 & 5966 & 7149 & 7254 \\
+Frozen discriminator & 0.947 & 0.963 & $+2.18$ & $-6.68$ \\
 \bottomrule
 \end{tabular}
-\slidecaption{Calibrated class log-probability on the training rollouts. GRPO-C drives it toward zero. GRPO-MMD and AM-D do not. Wall times are the completed runs. The other five runs are in the same range: about 3600\,s for the remaining GRPO runs and 7200--9500\,s for the remaining AM runs.}
- \note{The class term is already divided by 0.512, so zero is a high requested-class log probability. GRPO-C stays near zero after the first hundred iterations. GRPO-D and GRPO-MMD are not trained on this term, and their rollout values move away again. AM-C improves the class term only modestly, which matches the images that remain noisy. GRPO-MMD is slower because it regenerates a buffer of 512 images every five iterations. Adjoint matching is slower because each iteration back-propagates the reference network along the whole sampling path. These times are measured, one seed, two T4 GPUs across the suite.}
+\vspace{2mm}
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{lrrrr}
+\toprule
+ & GRPO, not MMD & GRPO-MMD & AM, not MMD & AM-MMD \\
+\midrule
+Wall time, s & 3583--3623 & 5966 & 7149--7254 & 9483 \\
+Optimizer updates & 1000 & 1000 & 500 & 500 \\
+\bottomrule
+\end{tabular}
+\slidecaption{The discriminator is fit once, for 400 steps, against the pretrained model. Its checkpoint is the final update, not a test-selected one. GRPO and AM see the same number of rollouts; AM back-propagates the reference network on every step.}
 \end{frame}
 \end{document}
