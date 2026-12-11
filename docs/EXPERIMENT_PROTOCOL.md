@@ -68,7 +68,7 @@ Pretraining is a separate exposure question. The known f919bbf model hash proves
 that the supplied historical source belongs to the train+test study. Its report
 states **DATA LEAKAGE**: test is excluded from auxiliary fitting and RL, but not
 from the source DDPM's training. Unknown/unbound provenance stays unverified;
-`model.pretraining_exposure` is a declaration, not proof. Only artifact-bound model,
+`backbone.pretraining_exposure` is a declaration, not proof. Only artifact-bound model,
 scheduler, official train payload and source-index evidence can yield
 `verified_train_only`. The default reporting policy allows the requested automatic
 suite with the actual limitation displayed. `require_train_only` refuses either

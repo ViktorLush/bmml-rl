@@ -1,0 +1,8 @@
+defaults:
+  - run: imagenet_wallaby
+  - training: imagenet_wallaby_finetuning
+  - sampler: imagenet_uvit_ddpm
+  - features: imagenet_dinov2_eva
+  - statistics: imagenet_wallaby_statistics
+  - evaluation: imagenet_wallaby_holdout
+  - hardware: imagenet_cuda

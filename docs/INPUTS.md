@@ -25,7 +25,7 @@ never rewritten or re-corrupted.
 Source metadata is checked for model/dataset/component hashes when available.
 Known source hash matching detects the train+test conditional weights introduced
 in f919bbf. Unknown records or a YAML train-only claim do not establish independence.
-`model.provenance_policy: report` runs with a visible DATA LEAKAGE/UNVERIFIED banner;
+`backbone.provenance_policy: report` runs with a visible DATA LEAKAGE/UNVERIFIED banner;
 `require_train_only` stops before fitting. Only complete, artifact-bound train-only
 source-index evidence earns `verified_train_only`. See KAGGLE_RUNBOOK.md for the
 schema. Input audit is available without training through `mnist-ft audit`.

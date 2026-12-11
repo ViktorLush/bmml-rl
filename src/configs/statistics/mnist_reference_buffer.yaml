@@ -1,0 +1,4 @@
+buffer_size: 512
+refresh_every: 5
+covariance_ridge: 0.05
+base_seed: 71001

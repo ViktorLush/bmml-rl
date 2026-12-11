@@ -2,17 +2,19 @@
 
 import copy
 import importlib.util
-from pathlib import Path
 import sys
+from pathlib import Path
+
 import numpy as np
 import pytest
 import torch
 from torch import nn
-from mnist_ft.diffusion import DDPMSampler, normal_log_prob, rollout_labels
-from mnist_ft.optimizers import grpo_update, am_update, lean_adjoints, group_advantages
-from mnist_ft.utils import freeze, isolated_rng, model_hash
-from mnist_ft.profiling import optimizer_config
-from mnist_ft.config import experiment_spec
+
+from distributional_rl.methods.adjoint_matching import am_update, lean_adjoints
+from distributional_rl.methods.grpo import group_advantages, grpo_update
+from distributional_rl.runtime.mnist import freeze, isolated_rng, model_hash
+from distributional_rl.samplers.mnist import DDPMSampler, normal_log_prob, rollout_labels
+from distributional_rl.training.mnist_profiling import optimizer_config
 
 SCHEDULE = {
     "num_train_timesteps": 20,
@@ -45,7 +47,9 @@ class LabelReward:
 @pytest.fixture
 def numerical(config):
     base = freeze(TinyConditional())
-    sampler = DDPMSampler(SCHEDULE, 4, torch.device("cpu"))
+    sampler = DDPMSampler(
+        SCHEDULE, config.sampler["steps"], torch.device("cpu"), clip_x0=config.sampler["clip_x0"]
+    )
     labels = rollout_labels(config, 1, sampler.device)
     with isolated_rng(100):
         rollout = sampler.sample(base, base, len(labels), 4, True, labels=labels)
@@ -53,7 +57,7 @@ def numerical(config):
 
 
 def test_five_iteration_group_balance(config):
-    config.grpo.update(groups=4, group_size=16)
+    config.training.update(groups=4, group_size=16)
     config.training["rollout_size"] = 64
     counts = torch.zeros(10, dtype=torch.long)
     for i in range(1, 6):
@@ -107,7 +111,7 @@ def test_optimizer_updates_only_policy_and_correct_count(config, numerical, kind
     net = copy.deepcopy(base).requires_grad_(True)
     before = model_hash(base)
     optimizer = torch.optim.AdamW(net.parameters(), lr=1e-4, weight_decay=0)
-    cfg = optimizer_config(config, experiment_spec(kind + "_class"))
+    cfg = optimizer_config(config, config.specs[kind + "_class"])
     update = grpo_update if kind == "grpo" else am_update
     with isolated_rng(300):
         report = update(net, base, sampler, rollout, LabelReward(), optimizer, cfg, 4)
@@ -146,7 +150,7 @@ def test_mixed_conditions_inside_grpo_group_rejected(config, numerical):
             rollout,
             LabelReward(),
             opt,
-            optimizer_config(config, experiment_spec("grpo_class")),
+            optimizer_config(config, config.specs["grpo_class"]),
             4,
         )
     assert torch.equal(group_advantages(torch.ones(8), 4, "group_std"), torch.zeros(8))
@@ -167,7 +171,7 @@ def test_numerical_parity_with_archived_am_source(config, numerical):
     for kind in ("grpo", "am"):
         net = copy.deepcopy(base).requires_grad_(True)
         reference = copy.deepcopy(net)
-        cfg = optimizer_config(config, experiment_spec(kind + "_class"))
+        cfg = optimizer_config(config, config.specs[kind + "_class"])
         a = torch.optim.AdamW(net.parameters(), lr=1e-5, weight_decay=0)
         b = torch.optim.AdamW(reference.parameters(), lr=1e-5, weight_decay=0)
         with isolated_rng(300):

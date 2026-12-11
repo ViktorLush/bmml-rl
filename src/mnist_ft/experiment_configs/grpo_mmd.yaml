@@ -1,5 +1,0 @@
-id: grpo_mmd
-optimizer: grpo
-distribution: mmd
-task_weight: 0
-distribution_weight: 1

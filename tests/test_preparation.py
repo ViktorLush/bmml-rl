@@ -1,9 +1,16 @@
-from pathlib import Path
 import json
-import torch
+from pathlib import Path
+
 import pytest
-from mnist_ft.auxiliary import prepare_experiment_suite, load_shared, matched_real, verify_shared
-from mnist_ft.utils import model_hash, load_checkpoint
+import torch
+
+from distributional_rl.runtime.mnist import load_checkpoint, model_hash
+from distributional_rl.training.mnist_preparation import (
+    load_shared,
+    matched_real,
+    prepare_experiment_suite,
+    verify_shared,
+)
 
 
 def test_shared_preparation_cache_and_frozen_models(prepared):
@@ -45,7 +52,8 @@ def test_class_matched_real_sampling():
 
 def test_unconditional_checkpoint_rejected(config):
     from diffusers import UNet2DModel
-    from mnist_ft.diffusion import load_reference
+
+    from distributional_rl.samplers.mnist import load_reference
 
     net = UNet2DModel(
         sample_size=28,

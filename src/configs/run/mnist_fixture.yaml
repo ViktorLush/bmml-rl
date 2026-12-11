@@ -1,0 +1,9 @@
+defaults:
+  - mnist_suite
+  - _self_
+output: results
+smoke: True
+# Multi-method smoke tests keep the small training budget for each optimizer.
+fixture_methods:
+  am: smoke_mnist_am_mmd
+  grpo: smoke_mnist_grpo_class

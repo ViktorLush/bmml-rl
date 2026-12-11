@@ -1,17 +1,19 @@
 import copy
 import json
-from pathlib import Path
 import shutil
-from types import SimpleNamespace
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from types import SimpleNamespace
+
 import pytest
 import torch
-from mnist_ft.trainer import run
-from mnist_ft.auxiliary import verify_shared
-from mnist_ft.utils import load_checkpoint
-from mnist_ft.runner import assign_queues, _device_queue
+
+from distributional_rl.runtime.mnist import load_checkpoint
+from distributional_rl.training.mnist import run
+from distributional_rl.training.mnist_preparation import verify_shared
+from distributional_rl.training.mnist_runner import _device_queue, assign_queues
 
 
 @pytest.mark.parametrize("name", ["grpo_class", "am_mmd"])
@@ -40,7 +42,7 @@ def test_exact_resume_and_skip(prepared, name, tmp_path):
 
 
 def test_failed_update_recovers_without_retraining_shared(prepared, monkeypatch):
-    import mnist_ft.trainer as module
+    import distributional_rl.training.mnist as module
 
     c = prepared
     original = module.grpo_update
@@ -78,6 +80,14 @@ def test_shared_mutation_and_protocol_change_are_rejected(prepared):
 
 
 def test_parallel_assignment_and_process_isolation(config):
+    first = config.for_experiment("grpo_class")
+    second = config.for_experiment("grpo_class")
+    first.specs["grpo_class"]["task_weight"] = 0
+    first.methods["grpo_class"]["ppo_epochs"] = 99
+    for other in (config, second):
+        assert other.specs["grpo_class"]["task_weight"] == 1
+        assert other.methods["grpo_class"]["ppo_epochs"] == 2
+
     names = ["grpo_class", "grpo_disc", "am_class", "am_mmd"]
     queues = assign_queues(names, [98, 99])
     assert set(sum(queues.values(), [])) == set(names)
@@ -111,8 +121,6 @@ def test_parallel_assignment_and_process_isolation(config):
 
 
 def test_required_matrix_and_additional_objectives_smoke(prepared):
-    from mnist_ft.config import experiment_spec
-
     c = prepared
     names = [
         "grpo_class",
@@ -135,7 +143,7 @@ def test_required_matrix_and_additional_objectives_smoke(prepared):
     shared_hashes = verify_shared(c)["files"].copy()
     for name in names:
         result = run(c.for_experiment(name), torch.device("cpu"))
-        expected = c.training["iterations"] * (2 if experiment_spec(name)["optimizer"] == "grpo" else 1)
+        expected = c.training["iterations"] * (2 if c.specs[name]["optimizer"] == "grpo" else 1)
         assert result["status"] == "complete" and result["optimizer_updates"] == expected
         assert (Path(c.output) / "runs" / name / "final_model/sampler_manifest.json").exists()
     assert verify_shared(c)["files"] == shared_hashes

@@ -23,7 +23,7 @@ its model hash even when its metadata was not attached.
 and test. Its evaluations are independent of RL/auxiliary fitting, but contaminated
 by DDPM pretraining. This suite cannot remove that exposure from existing weights.
 Unknown provenance is explicitly reported as unverified, never as leakage-free.
-The default `model.provenance_policy: report` allows the requested automatic run
+The default `backbone.provenance_policy: report` allows the requested automatic run
 with this limitation displayed before fitting and in every scientific report.
 For a study requiring test independence, use `require_train_only` in YAML: preparation
 then refuses known test exposure or unverified provenance before auxiliary training.
@@ -36,27 +36,44 @@ the pinned `train_payload_sha256`, and a checksum-bound
 This verifies the supplied provenance record and artifact identity; it is not an
 independent observation of an external training run.
 
-## 2. Run the six-cell notebook
+## 2. Clone and run the CLI
 
-1. Select **GPU T4 × 2**, enable Internet for clone/dependency installation.
-2. Open `notebooks/run_experiments.ipynb`. Cell 1 installs pinned dependencies with
-   pip's download cache disabled. Use a fresh kernel to avoid preloaded-package conflicts.
-3. Set `DATASET_PATH`, `PRETRAINED_PATH`, `OUTPUT_DIR` and `REPO_PATH` in cell 2.
-   Leave `RESUME=True`. Leave the ten experiment IDs for the full symmetric matrix.
-   All scientific settings come from YAML; no per-notebook formulas or training loops.
-4. Run All. Cell 3 audits inputs, fits both DigitNets, normalization and one frozen D,
-   calibrates components, and evaluates the pretrained baseline. Cell 4 launches
-   two independent masked CUDA worker queues. Cell 5 evaluates/reports/plots.
-   Cell 6 attempts compact and full archives independently.
+Select **GPU T4 × 2** and enable Internet for setup. Run the following two cells in a Kaggle notebook. The first installs the branch containing the composed recipes. Set `BMML_BRANCH` or edit the branch name to select another published branch. Keep the printed commit SHA with the results for resuming the same implementation.
 
-The matrix pairs GRPO/AM for classifier, D-only, classifier+.03D,
-classifier+.1D, and conditional MMD. To run a subset, edit only `EXPERIMENTS`.
-SFT/Gaussian-KL/other combined modes remain explicit optional registry entries.
+```bash
+%%bash
+set -euo pipefail
+repo=/kaggle/working/bmml-rl
+branch=${BMML_BRANCH:-refactor/composed-training-recipes}
+if [[ -d "$repo/.git" ]]; then
+    git -C "$repo" switch "$branch"
+else
+    git clone --branch "$branch" https://github.com/ViktorLush/bmml-rl.git "$repo"
+fi
+git -C "$repo" rev-parse HEAD
+python -m pip install --no-cache-dir -e "$repo"
+```
 
-CUDA availability and two visible devices are checked. Driver/CUDA binary
-compatibility is checked by actual model execution, not assumed from CPU tests.
-Dependencies need to install successfully in the selected Kaggle image; a driver
-or wheel mismatch must be resolved in setup before starting preparation.
+Replace the example input paths in the second cell. The default matrix pairs GRPO and AM on the class reward, discriminator, class plus discriminator at 0.03 and 0.1, and conditional MMD. The CLI writes logs and checkpoints under `run.output`.
+
+```bash
+%%bash
+set -euo pipefail
+args=(
+    -cn train_mnist_grpo_class --all
+    --set data.path=/kaggle/input/my-mnist/mnist.npz
+    --set backbone.pretrained_path=/kaggle/input/my-ddpm/pipeline
+    --set run.output=/kaggle/working/results
+)
+# To run only the paired MMD experiments, uncomment this line.
+# args+=(--set 'run.experiments=[grpo_mmd,am_mmd]')
+for stage in audit prepare train evaluate report; do
+    mnist-ft "$stage" "${args[@]}"
+done
+mnist-ft export "${args[@]}" --both
+```
+
+The packaged notebook runs the same commands and accepts the same input paths. The README also gives single-run training and evaluation examples. [Kaggle notebook](../notebooks/run_experiments.ipynb) · [Single-run commands](../README.md#запуск-в-kaggle-из-ячейки)
 
 ## 3. Monitor the run
 
@@ -82,10 +99,10 @@ saved; cross-device bitwise equivalence is not asserted.
 ## 4. Failure, disk space and partial outputs
 
 A failed experiment does not prevent the other queue/jobs from running. The suite
-prints **PARTIAL SUITE**, stores failed outcomes, and returns so cells 5 and 6 can
+prints **PARTIAL SUITE**, stores failed outcomes, and returns so the evaluation and export stages can
 report/export completed models and valid partial evaluation checkpoints. Missing
 runs are listed explicitly; their final results are never filled in. Use
-`runner.continue_on_error: false` to raise after queue completion instead.
+`runner.continue_on_error=False` to raise after queue completion instead.
 
 Every checkpoint checks live free space and keeps a configurable 1-GiB reserve.
 Writes use `.pending` and atomic replacement. `previous.pt` preserves the previous
@@ -109,31 +126,20 @@ limits are external; ETA is measured, not a promise that all jobs fit one sessio
 
 ## 5. Resume
 
-For the same live session, rerun with the same paths and `RESUME=True`. Shared
+For the same live session, rerun with the same paths and `runner.resume=True`. Shared
 models are reused; completed experiments are skipped. Other experiment selections
 and input locations may change; scientific contents/settings may not.
 
 For a new session, attach the full ZIP or extracted results as a third, **resume-only**
-input, restore `results/` into `/kaggle/working/`, and point `OUTPUT_DIR` there. Keep
+input, restore `results/` into `/kaggle/working/`, and set `run.output` to that directory. Keep
 both original input artifacts attached. Use the same repository commit/scientific
 implementation that produced the checkpoints; the package refuses incompatible
 resume. The compact ZIP intentionally lacks optimizer states and cannot resume RL.
 
-## CLI equivalents
+To regenerate plots and the report after moving a complete results directory, select the original recipe and point it at the restored artifacts.
 
 ```bash
-uv sync --frozen --extra dev --python 3.11
-uv run mnist-ft audit --config inputs.yaml --all
-uv run mnist-ft prepare --config inputs.yaml --all
-uv run mnist-ft train --config inputs.yaml --all --resume
-uv run mnist-ft evaluate --config inputs.yaml --all
-uv run mnist-ft report --config inputs.yaml --all
-uv run mnist-ft export --config inputs.yaml --all --compact
-uv run mnist-ft export --config inputs.yaml --all
+mnist-ft report -cn train_mnist_grpo_class --all \
+  --set run.output=/kaggle/working/results \
+  --set data.path=null --set backbone.pretrained_path=null
 ```
-
-`inputs.yaml` contains only `data.path`, `model.pretrained_path`, and `output`.
-Defaults already target two CUDA GPUs. Evaluation-only does not fit auxiliaries;
-report-only regenerates from numeric artifacts without sampler calls. For offline
-plot regeneration after moving results, set both input paths to null and use the
-verified shared copies. See README for the full output tree and metric definitions.

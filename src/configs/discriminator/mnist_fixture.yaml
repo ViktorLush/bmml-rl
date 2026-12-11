@@ -1,0 +1,17 @@
+type: frozen
+feature_dim: 36
+hidden_dim: 64
+updates: 2
+real_batch_size: 10
+# Use as many pretrained negatives as clean positives per update.
+fake_batch_size: 10
+fake_pool_size: 20
+validation_fake_size: 10
+seed: 119
+learning_rate: 0.001
+weight_decay: 0.001
+max_grad_norm: 1.0
+negative_source: pretrained
+output: raw_logit
+fake_pool_seed: 71003
+validation_fake_seed: 71004

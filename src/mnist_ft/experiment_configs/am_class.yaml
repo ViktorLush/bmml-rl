@@ -1,5 +1,0 @@
-id: am_class
-optimizer: am
-distribution: none
-task_weight: 1
-distribution_weight: 0

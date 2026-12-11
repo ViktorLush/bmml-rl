@@ -1,0 +1,8 @@
+defaults:
+  - mnist_fixture_components
+  - run: mnist_fixture
+  - classifier: mnist_fixture
+  - data: mnist_observed_digits
+  - backbone: mnist_conditional_ddpm
+  - method: mnist_fixture_grpo
+  - objective: mnist_class

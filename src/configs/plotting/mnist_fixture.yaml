@@ -1,0 +1,4 @@
+formats: [png, svg]
+dpi: 100
+# Use the publication comparison criterion on the synthetic fixtures.
+matched_task_accuracy_tolerance: 0.02

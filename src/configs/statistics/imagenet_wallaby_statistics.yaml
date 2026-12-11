@@ -1,0 +1,12 @@
+stats_size: 512
+stats_refresh_every: 5
+covariance_ridge: 0.05
+category_smoothing: 0.01
+# Fit the width on the first 64 examples in the published training split order.
+bandwidth_reference_limit: 64
+mmd_bandwidths: []  # Resolve the median width from the real training features.
+statistics_seed: 71001
+calibration_size: 128
+calibration_seed: 71002
+calibration_floor: 0.001
+discriminator_validation_seed: 71004

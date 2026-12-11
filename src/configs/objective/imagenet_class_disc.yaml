@@ -1,0 +1,4 @@
+name: class_disc
+distribution: disc
+task_weight: 1.0
+distribution_weight: 0.5

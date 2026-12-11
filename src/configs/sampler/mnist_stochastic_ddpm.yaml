@@ -1,0 +1,8 @@
+type: stochastic_ddpm
+steps: 100
+timestep_spacing: linspace
+prediction_type: epsilon
+variance_type: fixed_small
+clip_x0: True
+terminal_decoder: frozen_reference
+precision: float32

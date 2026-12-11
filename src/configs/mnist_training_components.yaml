@@ -1,0 +1,11 @@
+defaults:
+  - discriminator: mnist_frozen_projection
+  - training: mnist_finetuning
+  - sampler: mnist_stochastic_ddpm
+  - statistics: mnist_reference_buffer
+  - rewards: mnist_reward_calibration
+  - evaluation: mnist_conditional_metrics
+  - checkpoint: mnist_training_checkpoints
+  - hardware: mnist_cuda_workers
+  - runner: mnist_suite_runner
+  - plotting: mnist_publication_figures

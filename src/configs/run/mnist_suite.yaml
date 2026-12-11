@@ -1,0 +1,14 @@
+seed: 0
+split_seed: 2026
+# Pair both methods on the same five objectives in the unattended suite.
+experiments:
+  - grpo_class
+  - grpo_disc
+  - grpo_class_disc_003
+  - grpo_class_disc_010
+  - grpo_mmd
+  - am_class
+  - am_disc
+  - am_class_disc_003
+  - am_class_disc_010
+  - am_mmd

@@ -1,0 +1,5 @@
+defaults:
+  # The historical run IDs class_disc and class_disc_010 share the same 0.1 objective.
+  - mnist_class_disc_weights
+  - _self_
+name: class_disc

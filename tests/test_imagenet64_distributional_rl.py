@@ -3,7 +3,7 @@
 import copy
 import hashlib
 import json
-import sys
+from dataclasses import asdict, replace
 from pathlib import Path
 
 import numpy as np
@@ -11,9 +11,47 @@ import pytest
 import torch
 from torch import nn
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "notebooks" / "imagenet64_distributional_rl"))
-import frozen_networks
-import imagenet64_distributional_rl as rl
+from configs import compose_recipe
+from distributional_rl.config import imagenet as config
+from distributional_rl.config.imagenet import ALLOWED_RUNS, validate_config
+from distributional_rl.data.wallaby import load_inputs, read_split
+from distributional_rl.evaluation.imagenet import evaluate
+from distributional_rl.methods.imagenet import am_update, grpo_update, lean_adjoints
+from distributional_rl.methods.sft import sft_update
+from distributional_rl.metrics.imagenet import fit_gaussian, gaussian_kl, gaussian_log_density, kernel_matrix
+from distributional_rl.models import imagenet as frozen_networks
+from distributional_rl.models import uvit
+from distributional_rl.rewards.imagenet import (
+    FrozenDiscriminator,
+    build_objective,
+    build_reward,
+    frozen_report,
+    load_discriminator,
+    validate_discriminator,
+)
+from distributional_rl.runtime.imagenet import (
+    check_manifest,
+    file_hash,
+    freeze,
+    isolated_rng,
+    model_hash,
+    seed_all,
+)
+from distributional_rl.samplers.ddpm import batch_means
+from distributional_rl.samplers.imagenet import (
+    DDPMSampler,
+    condition_labels,
+    epsilon_prediction,
+    normal_log_prob,
+    transition_kl,
+)
+from distributional_rl.training import imagenet as trainer
+from distributional_rl.training.imagenet import run_method
+
+
+def fixture_config(**changes):
+    return replace(config.build_config(compose_recipe("train_imagenet_grpo_mmd")), **changes)
+
 
 torch.set_num_threads(2)
 
@@ -88,15 +126,15 @@ class LabelledReward:
 
 
 def toy_discriminator(dimension=6):
-    return rl.FrozenDiscriminator(
+    return FrozenDiscriminator(
         ToyEncoder(dimension, 0), frozen_networks.ProjectionDiscriminator(dimension, 1000, 16), 3
     )
 
 
 @pytest.fixture
 def setup():
-    rl.seed_all(5)
-    cfg = rl.Config(
+    seed_all(5)
+    cfg = fixture_config(
         target_class=TARGET,
         rollout_size=4,
         group_size=2,
@@ -112,8 +150,8 @@ def setup():
         mmd_bandwidths=(0.5,),
     )
     device = torch.device("cpu")
-    base = rl.freeze(TinyUViT())
-    sampler = rl.DDPMSampler(VP, cfg.sampler_steps, device)
+    base = freeze(TinyUViT())
+    sampler = DDPMSampler(**VP, steps=cfg.sampler_steps, device=device, clip_x0=True)
     images = torch.randn(24, *SHAPE).clamp(-1, 1)
     labels = torch.full((24,), TARGET, dtype=torch.long)
     data = {
@@ -126,7 +164,7 @@ def setup():
         "holdout_x": images[12:],
         "holdout_y": labels[12:],
     }
-    return cfg, base, sampler, rl.freeze(ToyBackbone()), rl.freeze(ToyBackbone(seed=1)), data
+    return cfg, base, sampler, freeze(ToyBackbone()), freeze(ToyBackbone(seed=1)), data
 
 
 def test_grid_and_transitions_follow_the_ddim_step_with_eta_one(setup):
@@ -135,7 +173,7 @@ def test_grid_and_transitions_follow_the_ddim_step_with_eta_one(setup):
     _, base, _, _, _, _ = setup
     labels = torch.full((3,), TARGET, dtype=torch.long)
     for steps in (100, 4):
-        ours = rl.DDPMSampler(VP, steps, torch.device("cpu"), clip_x0=False)
+        ours = DDPMSampler(**VP, steps=steps, device=torch.device("cpu"), clip_x0=False)
         # The scheduler as `project_scheduler` of the project sets it: trailing grid with offset 1, the VP schedule
         reference = DDIMScheduler(clip_sample=False, set_alpha_to_one=False, steps_offset=1)
         reference.config.timestep_spacing = "trailing"
@@ -154,7 +192,7 @@ def test_grid_and_transitions_follow_the_ddim_step_with_eta_one(setup):
             previous = reference.alphas_cumprod[timestep - 1000 // steps]
             current = reference.alphas_cumprod[timestep]
             variance = (1 - previous) / (1 - current) * (1 - current / previous)
-            epsilon = rl.epsilon_prediction(base, x, ours.times[k], labels)
+            epsilon = epsilon_prediction(base, x, ours.times[k], labels)
             clean = (x - (1 - current).sqrt() * epsilon) / current.sqrt()
             expected = previous.sqrt() * clean + (1 - previous - variance).sqrt() * epsilon
             torch.testing.assert_close(mean, expected, rtol=1e-4, atol=5e-5)
@@ -166,7 +204,7 @@ def test_grid_and_transitions_follow_the_ddim_step_with_eta_one(setup):
             )
             torch.testing.assert_close(mean, following, rtol=1e-4, atol=5e-5)
         clean = reference.step(
-            rl.epsilon_prediction(base, x, ours.times[-1], labels), int(ours.times[-1]), x, return_dict=False
+            epsilon_prediction(base, x, ours.times[-1], labels), int(ours.times[-1]), x, return_dict=False
         )[1]
         torch.testing.assert_close(ours.decode(base, x, labels), clean.clamp(-1, 1), rtol=1e-4, atol=5e-5)
 
@@ -176,7 +214,7 @@ def test_grid_and_transitions_are_those_of_the_sampler_of_the_am_runs(setup):
     pipeline = pytest.importorskip("imagenet64_rl.soc_am.pipeline")
     _, base, _, _, _, _ = setup
     labels = torch.full((2,), TARGET, dtype=torch.long)
-    ours = rl.DDPMSampler(VP, 100, torch.device("cpu"), clip_x0=False)
+    ours = DDPMSampler(**VP, steps=100, device=torch.device("cpu"), clip_x0=False)
     theirs = pipeline.SOCSampler(100)
     assert ours.times.tolist() == theirs.scheduler.timesteps.tolist()
     torch.testing.assert_close(ours.abar, theirs.scheduler.alphas_cumprod, rtol=1e-5, atol=0)
@@ -194,16 +232,16 @@ def test_grid_and_transitions_are_those_of_the_sampler_of_the_am_runs(setup):
 
 def test_condition_labels_are_the_target_class(setup):
     cfg, _, sampler, _, _, _ = setup
-    assert rl.condition_labels(cfg, 7, sampler.device).tolist() == [TARGET] * 7
-    assert rl.condition_labels(cfg, 1, sampler.device).dtype == torch.long
+    assert condition_labels(cfg, 7, sampler.device).tolist() == [TARGET] * 7
+    assert condition_labels(cfg, 1, sampler.device).dtype == torch.long
 
 
 def test_sampling_is_microbatch_invariant_and_ratios_are_one(setup):
     cfg, base, sampler, _, _, _ = setup
-    labels = rl.condition_labels(cfg, 4, sampler.device)
-    with rl.isolated_rng(100):
+    labels = condition_labels(cfg, 4, sampler.device)
+    with isolated_rng(100):
         first = sampler.sample(base, base, 4, 1, True, labels=labels)
-    with rl.isolated_rng(100):
+    with isolated_rng(100):
         second = sampler.sample(base, base, 4, 4, True, labels=labels)
     for key in first:
         torch.testing.assert_close(first[key], second[key], atol=0, rtol=0)
@@ -211,13 +249,13 @@ def test_sampling_is_microbatch_invariant_and_ratios_are_one(setup):
     assert first["states"].shape == (4, cfg.sampler_steps, *SHAPE)
     for k in range(sampler.num_actions):
         mean, std = sampler.mean_std(base, first["states"][:, k], k, labels)
-        logps = rl.normal_log_prob(first["states"][:, k + 1], mean, std)
+        logps = normal_log_prob(first["states"][:, k + 1], mean, std)
         torch.testing.assert_close((logps - first["old_logps"][:, k]).exp(), torch.ones(4))
-        torch.testing.assert_close(rl.transition_kl(mean, mean, std), torch.zeros(4))
+        torch.testing.assert_close(transition_kl(mean, mean, std), torch.zeros(4))
     with pytest.raises(ValueError):
         sampler.sample(base, base, 4, 4, labels=labels[:3])
     with pytest.raises(ValueError):
-        rl.DDPMSampler(VP, 7, torch.device("cpu"))
+        DDPMSampler(**VP, steps=7, device=torch.device("cpu"), clip_x0=False)
 
 
 def test_gaussian_kl_directional_first_variation_with_ridge():
@@ -227,10 +265,10 @@ def test_gaussian_kl_directional_first_variation_with_ridge():
     mean = (weights[:, None] * x).sum(0)
     covariance = (x - mean).T @ ((x - mean) * weights[:, None]) + 0.05 * torch.eye(3)
     p = {"mean": mean, "covariance": covariance, "logdet": torch.linalg.slogdet(covariance)[1]}
-    q = rl.fit_gaussian(y, 0.05)
-    derivative = torch.autograd.grad(rl.gaussian_kl(p, q), weights)[0]
-    fitted_p = rl.fit_gaussian(x, 0.05)
-    reward = rl.gaussian_log_density(x, q) - rl.gaussian_log_density(x, fitted_p)
+    q = fit_gaussian(y, 0.05)
+    derivative = torch.autograd.grad(gaussian_kl(p, q), weights)[0]
+    fitted_p = fit_gaussian(x, 0.05)
+    reward = gaussian_log_density(x, q) - gaussian_log_density(x, fitted_p)
     # Constants cancel for zero-mass perturbations of a probability distribution.
     torch.testing.assert_close(
         derivative - derivative.mean(), -(reward - reward.mean()).double(), atol=2e-6, rtol=2e-6
@@ -240,14 +278,16 @@ def test_gaussian_kl_directional_first_variation_with_ridge():
 def test_kernel_width_is_the_median_distance_inside_the_class():
     torch.manual_seed(3)
     features = frozen_networks.unit(torch.randn(70, 5))
-    first = features[:64]
-    pairs = torch.triu(torch.ones(64, 64, dtype=torch.bool), 1)
-    expected = float(torch.cdist(first, first)[pairs].median())
-    assert frozen_networks.median_bandwidth({TARGET: features}) == expected
-    assert frozen_networks.median_bandwidth({TARGET: features}) == frozen_networks.median_bandwidth(
-        {TARGET: features}
-    )
-    assert 0 < expected < 2 and frozen_networks.median_bandwidth({TARGET: features[:1]}) == 1.0
+    limit = fixture_config().bandwidth_reference_limit
+    assert limit == 64
+    for reference_limit in (limit, 8):
+        first = features[:reference_limit]
+        pairs = torch.triu(torch.ones(len(first), len(first), dtype=torch.bool), 1)
+        expected = float(torch.cdist(first, first)[pairs].median())
+        assert frozen_networks.median_bandwidth(features, reference_limit=reference_limit) == expected
+    assert frozen_networks.median_bandwidth(features[:1], reference_limit=limit) == 1.0
+    with pytest.raises(ValueError):
+        validate_config(fixture_config(bandwidth_reference_limit=1))
 
 
 def test_mmd_first_variation(setup):
@@ -256,14 +296,14 @@ def test_mmd_first_variation(setup):
     torch.manual_seed(11)
     x, y = frozen_networks.unit(torch.randn(8, 3)), frozen_networks.unit(torch.randn(9, 3))
     weights = torch.full((len(x),), 1 / len(x), requires_grad=True)
-    xx = rl.kernel_matrix(x, x, (0.5, 1.0))
-    xy = rl.kernel_matrix(x, y, (0.5, 1.0))
+    xx = kernel_matrix(x, x, (0.5, 1.0))
+    xy = kernel_matrix(x, y, (0.5, 1.0))
     objective = weights @ xx @ weights - 2 * (weights[:, None] * xy).sum() / len(y)
     gradient = torch.autograd.grad(objective, weights)[0]
     reward = 2 * xy.mean(1) - 2 * xx.mean(1)
     torch.testing.assert_close(gradient, -reward)
     # The kernel is the one of the project: exp(-distance squared / (2 bandwidth squared))
-    torch.testing.assert_close(rl.kernel_matrix(x, y, (0.5,)), torch.exp(-torch.cdist(x, y).square() / 0.5))
+    torch.testing.assert_close(kernel_matrix(x, y, (0.5,)), torch.exp(-torch.cdist(x, y).square() / 0.5))
 
 
 def test_categorical_kl_first_variation_includes_smoothing(setup):
@@ -272,7 +312,7 @@ def test_categorical_kl_first_variation_includes_smoothing(setup):
     # analytic identity in float64 rather than measuring float32 cancellation.
     features = features.double()
     target, current = data["target_x"].double(), data["target_holdout_x"].double()
-    reward = rl.Reward("catkl", features, target, cfg)
+    reward = build_reward("catkl", features, target, cfg, None)
     reward.refresh(current)
     probabilities = features.logits(current).softmax(1).detach()
     weights = torch.full(
@@ -291,7 +331,7 @@ def test_categorical_kl_first_variation_includes_smoothing(setup):
 def test_reward_gradients_reach_images_and_not_frozen_weights(setup, kind):
     cfg, _, _, features, _, data = setup
     discriminator = toy_discriminator()
-    reward = rl.Reward(kind, features, data["target_x"], cfg, discriminator)
+    reward = build_reward(kind, features, data["target_x"], cfg, discriminator)
     reward.refresh(data["target_holdout_x"])
     images = data["target_x"][:3].clone().requires_grad_(True)
     gradient = torch.autograd.grad(reward(images, data["target_y"][:3]).sum(), images)[0]
@@ -303,7 +343,7 @@ def test_reward_gradients_reach_images_and_not_frozen_weights(setup, kind):
 
 def test_class_reward_is_the_log_probability_of_the_target_class(setup):
     cfg, _, _, features, _, data = setup
-    reward = rl.Reward("class", features, data["target_x"], cfg)
+    reward = build_reward("class", features, data["target_x"], cfg, None)
     images, labels = data["target_x"][:3], data["target_y"][:3]
     expected = features.logits(images).log_softmax(1)[:, TARGET]
     torch.testing.assert_close(reward(images, labels), expected)
@@ -315,36 +355,36 @@ def test_class_reward_is_the_log_probability_of_the_target_class(setup):
 
 def test_grpo_and_am_update_only_policy(setup):
     cfg, base, sampler, features, _, data = setup
-    base_hash, feature_hash = rl.model_hash(base), rl.model_hash(features)
-    for kind, update in [("gkl", rl.grpo_update), ("mmd", rl.am_update)]:
+    base_hash, feature_hash = model_hash(base), model_hash(features)
+    for kind, update in [("gkl", grpo_update), ("mmd", am_update)]:
         net = copy.deepcopy(base).requires_grad_(True)
-        reward = rl.Reward(kind, features, data["target_x"], cfg)
-        labels = rl.condition_labels(cfg, 8, sampler.device)
+        reward = build_reward(kind, features, data["target_x"], cfg, None)
+        labels = condition_labels(cfg, 8, sampler.device)
         reward.refresh(sampler.sample(base, base, 8, 4, labels=labels))
-        rollout = sampler.sample(net, base, 4, 4, True, labels=rl.condition_labels(cfg, 4, sampler.device))
+        rollout = sampler.sample(net, base, 4, 4, True, labels=condition_labels(cfg, 4, sampler.device))
         optimizer = torch.optim.AdamW(net.parameters(), lr=1e-5, weight_decay=0)
         report = update(net, base, sampler, rollout, reward, optimizer, cfg, 2)
         assert np.isfinite(report["loss"])
-        assert rl.model_hash(net) != base_hash
-        assert rl.model_hash(base) == base_hash
-        assert rl.model_hash(features) == feature_hash
+        assert model_hash(net) != base_hash
+        assert model_hash(base) == base_hash
+        assert model_hash(features) == feature_hash
 
 
 def test_three_rewards_reach_the_policy_through_labels(setup):
     cfg, base, sampler, features, _, data = setup
-    base_hash = rl.model_hash(base)
+    base_hash = model_hash(base)
     discriminator = toy_discriminator()
     for kind in ("mmd", "disc", "class"):
         net = copy.deepcopy(base).requires_grad_(True)
-        reward = rl.Reward(kind, features, data["target_x"], cfg, discriminator)
-        reward.refresh(sampler.sample(base, base, 8, 4, labels=rl.condition_labels(cfg, 8, sampler.device)))
-        rollout = sampler.sample(net, base, 4, 4, True, labels=rl.condition_labels(cfg, 4, sampler.device))
+        reward = build_reward(kind, features, data["target_x"], cfg, discriminator)
+        reward.refresh(sampler.sample(base, base, 8, 4, labels=condition_labels(cfg, 8, sampler.device)))
+        rollout = sampler.sample(net, base, 4, 4, True, labels=condition_labels(cfg, 4, sampler.device))
         optimizer = torch.optim.AdamW(net.parameters(), lr=1e-3, weight_decay=0)
-        policy = rl.am_update(net, base, sampler, rollout, reward, optimizer, cfg, 2)
+        policy = am_update(net, base, sampler, rollout, reward, optimizer, cfg, 2)
         assert np.isfinite(policy["loss"]) and policy["optimizer_updates"] == 1
-        assert rl.model_hash(net) != base_hash and rl.model_hash(base) == base_hash
+        assert model_hash(net) != base_hash and model_hash(base) == base_hash
         assert not torch.equal(net.embedding.weight, base.embedding.weight)
-        report = rl.grpo_update(net, base, sampler, rollout, reward, optimizer, cfg, 2)
+        report = grpo_update(net, base, sampler, rollout, reward, optimizer, cfg, 2)
         assert np.isfinite(report["loss"])
 
 
@@ -352,18 +392,16 @@ def test_sft_update_takes_the_labels_of_the_train_images(setup):
     cfg, base, sampler, _, _, data = setup
     net = copy.deepcopy(base).requires_grad_(True)
     optimizer = torch.optim.AdamW(net.parameters(), lr=1e-3, weight_decay=0)
-    report = rl.sft_update(
-        net, sampler, data["target_x"], optimizer, 4, 2, cfg.max_grad_norm, data["target_y"]
-    )
+    report = sft_update(net, sampler, data["target_x"], optimizer, 4, 2, cfg.max_grad_norm, data["target_y"])
     assert np.isfinite(report["loss"]) and report["optimizer_updates"] == 1
-    assert rl.model_hash(net) != rl.model_hash(base)
+    assert model_hash(net) != model_hash(base)
 
 
 def test_lean_adjoint_with_labels_matches_the_explicit_chain(setup):
     cfg, base, sampler, _, _, _ = setup
-    labels = rl.condition_labels(cfg, 2, sampler.device)
+    labels = condition_labels(cfg, 2, sampler.device)
     rollout = sampler.sample(base, base, 2, 2, True, labels=labels)
-    adjoints, reference = rl.lean_adjoints(base, sampler, rollout, LabelledReward(), 0.1, 2)
+    adjoints, reference = lean_adjoints(base, sampler, rollout, LabelledReward(), 0.1, 2)
     x = rollout["states"][:, 0].clone().requires_grad_(True)
     current = x
     for k in range(sampler.num_actions):
@@ -382,7 +420,7 @@ def test_batch_means_matches_the_single_state_transitions(setup):
     labels = torch.full((4,), TARGET, dtype=torch.long)
     mixed_states = torch.randn(4, *SHAPE)
     mixed_times = torch.tensor([0, 2, 1, 0])
-    actual_mean, actual_std = rl.batch_means(net, sampler, mixed_states, mixed_times, labels)
+    actual_mean, actual_std = batch_means(net, sampler, mixed_states, mixed_times, labels)
     for index, step in enumerate(mixed_times):
         mean, std = sampler.mean_std(
             net, mixed_states[index : index + 1], int(step), labels[index : index + 1]
@@ -393,7 +431,7 @@ def test_batch_means_matches_the_single_state_transitions(setup):
 
 def test_evaluation_reports_the_target_share_and_the_distances(setup, tmp_path):
     cfg, base, sampler, features, evaluator, data = setup
-    report = rl.evaluate(base, base, sampler, evaluator, data, cfg, 4, tmp_path, 0, 0)
+    report = evaluate(base, base, sampler, evaluator, data, cfg, 4, tmp_path, 0, 0)
     assert 0 <= report["target_class_rate"] <= 1 and 0 <= report["conditioning_accuracy"] <= 1
     assert report["target_class_rate"] == report["conditioning_accuracy"]
     assert report["sample_count"] == cfg.eval_size and report["mmd_generated_count"] == cfg.eval_size
@@ -416,20 +454,20 @@ def test_evaluation_reports_the_target_share_and_the_distances(setup, tmp_path):
     assert torch.load(tmp_path / "eval_00000_samples.pt", weights_only=True).shape == (cfg.eval_size, *SHAPE)
     # The share is that of the target class: with another class the evaluator gives another number
     cfg.target_class = 8
-    other = rl.evaluate(base, base, sampler, evaluator, data, cfg, 4, tmp_path, 1, 0)
+    other = evaluate(base, base, sampler, evaluator, data, cfg, 4, tmp_path, 1, 0)
     assert 0 <= other["target_class_rate"] <= 1
 
 
 def test_protocol_change_is_rejected(tmp_path):
     path = tmp_path / "protocol.json"
-    rl.check_manifest(path, {"seed": 0, "steps": 100})
+    check_manifest(path, {"seed": 0, "steps": 100})
     with pytest.raises(ValueError, match="Protocol changed"):
-        rl.check_manifest(path, {"seed": 0, "steps": 250})
+        check_manifest(path, {"seed": 0, "steps": 250})
 
 
 def test_rules_of_the_configuration():
-    rl.validate_config(rl.Config(runs=("am_mmd", "am_disc", "am_class")))
-    assert {"am_disc", "am_class", "am_gkl", "grpo_disc", "sft"} <= rl.ALLOWED_RUNS
+    validate_config(fixture_config(runs=("am_mmd", "am_disc", "am_class")))
+    assert {"am_disc", "am_class", "am_gkl", "grpo_disc", "sft"} <= ALLOWED_RUNS
     for changes in [
         {"target_class": 1000},
         {"target_class": -1},
@@ -440,10 +478,10 @@ def test_rules_of_the_configuration():
         {"iterations": 0},
     ]:
         with pytest.raises(ValueError):
-            rl.validate_config(rl.Config(**changes))
+            validate_config(fixture_config(**changes))
 
 
-def write_class_set(root, names, split, shard_size=4, seed=0):
+def write_class_set(root, names, split, shard_size=4, seed=0, target_class=TARGET):
     """A split of the class set in the layout of the repository: shards, metadata and a manifest."""
     rng = np.random.default_rng(seed)
     pixels = rng.integers(0, 256, (len(names), 3, 64, 64), dtype=np.uint8)
@@ -459,7 +497,7 @@ def write_class_set(root, names, split, shard_size=4, seed=0):
     (root / "manifests").mkdir(exist_ok=True)
     rows = [
         {
-            "class_id": TARGET,
+            "class_id": target_class,
             "path": f"{split}/n01877812/{name}",
             "split": split,
             "wnid": "n01877812",
@@ -484,8 +522,8 @@ def class_set(tmp_path, monkeypatch):
     split.write_text(json.dumps({"train": names[:6], "holdout": names[6:]}))
     checkpoint = tmp_path / "uvit.pt"
     torch.save(TinyUViT().state_dict(), checkpoint)
-    monkeypatch.setattr(frozen_networks, "load_uvit", lambda repo, path, device, trainable=False: TinyUViT())
-    cfg = rl.Config(
+    monkeypatch.setattr(frozen_networks, "load_uvit", lambda **kwargs: TinyUViT())
+    cfg = fixture_config(
         data_root=str(root), split_file=str(split), checkpoint=str(checkpoint), target_class=TARGET
     )
     return cfg, names, root, split
@@ -493,9 +531,9 @@ def class_set(tmp_path, monkeypatch):
 
 def test_class_set_is_read_with_its_split(class_set):
     cfg, names, root, _ = class_set
-    pixels, read = rl.read_split(root, "train", TARGET)
+    pixels, read = read_split(root, "train", TARGET)
     assert read == names and pixels.shape == (10, 3, 64, 64) and pixels.dtype == np.uint8
-    base, schedule, data, provenance = rl.load_inputs(cfg, torch.device("cpu"))
+    base, schedule, data, provenance = load_inputs(cfg, torch.device("cpu"))
     assert not base.training and all(not parameter.requires_grad for parameter in base.parameters())
     assert schedule["schedule"] == "vp" and schedule["image_shape"] == [3, 64, 64]
     assert len(data["target_x"]) == 6 and len(data["target_holdout_x"]) == 4
@@ -510,7 +548,7 @@ def test_class_set_is_read_with_its_split(class_set):
     assert provenance["class_set_train_count"] == 10 and provenance["class_set_val_count"] == 4
     assert provenance["target_train_count"] == 6 and provenance["target_holdout_count"] == 4
     assert provenance["target_class"] == TARGET and provenance["source_checkpoint"] == "uvit.pt"
-    assert provenance["source_model_sha256"] == rl.model_hash(base)
+    assert provenance["source_model_sha256"] == model_hash(base)
 
 
 def test_class_set_rejects_a_wrong_split_and_changed_pixels(class_set):
@@ -518,13 +556,13 @@ def test_class_set_rejects_a_wrong_split_and_changed_pixels(class_set):
     broken = split.with_name("broken.json")
     broken.write_text(json.dumps({"train": names[:6] + [names[7]], "holdout": names[8:]}))
     with pytest.raises(ValueError, match="exactly once"):
-        rl.load_inputs(cfg.__class__(**{**rl.asdict(cfg), "split_file": str(broken)}), torch.device("cpu"))
+        load_inputs(cfg.__class__(**{**asdict(cfg), "split_file": str(broken)}), torch.device("cpu"))
     shard = root / "uint8_cache/train/shard_000000.npy"
     pixels = np.load(shard)
     pixels[0, 0, 0, 0] = (int(pixels[0, 0, 0, 0]) + 1) % 256
     np.save(shard, pixels)
     with pytest.raises(ValueError, match="Pixels differ"):
-        rl.read_split(root, "train", TARGET)
+        read_split(root, "train", TARGET)
 
 
 def test_discriminator_loads_frozen_and_validates(tmp_path):
@@ -533,16 +571,16 @@ def test_discriminator_loads_frozen_and_validates(tmp_path):
     torch.save(
         {"kind": "dino", "features": 6, "classes": 1000, "hidden": 16, "model": head.state_dict()}, path
     )
-    cfg = rl.Config(discriminator_head=str(path), target_class=TARGET, feature_microbatch=3)
-    features = rl.freeze(ToyBackbone())
-    discriminator, report = rl.load_discriminator(cfg, features, torch.device("cpu"))
+    cfg = fixture_config(discriminator_head=str(path), target_class=TARGET, feature_microbatch=3)
+    features = freeze(ToyBackbone())
+    discriminator, report = load_discriminator(cfg, features, torch.device("cpu"))
     assert (
         report["frozen"]
         and report["complete"]
         and report["classes"] == 1000
         and report["source"] == "head.pt"
     )
-    assert report["sha256"] == rl.file_hash(path) and report["parameters"] == sum(
+    assert report["sha256"] == file_hash(path) and report["parameters"] == sum(
         p.numel() for p in head.parameters()
     )
     assert all(not parameter.requires_grad for parameter in discriminator.parameters())
@@ -550,7 +588,7 @@ def test_discriminator_loads_frozen_and_validates(tmp_path):
     images, labels = torch.rand(5, *SHAPE) * 2 - 1, torch.full((5,), TARGET, dtype=torch.long)
     logits = discriminator(images, labels)
     torch.testing.assert_close(logits, head(features.encoder(images), labels))
-    validation = rl.validate_discriminator(discriminator, images[:2], images[2:], TARGET)
+    validation = validate_discriminator(discriminator, images[:2], images[2:], TARGET)
     assert validation["holdout_real_count"] == 2 and validation["fresh_fake_count"] == 3
     assert np.isfinite(validation["balanced_accuracy"]) and np.isfinite(validation["balanced_bce"])
     assert np.isfinite(validation["mean_logit_real"]) and np.isfinite(validation["mean_logit_fake"])
@@ -559,9 +597,9 @@ def test_discriminator_loads_frozen_and_validates(tmp_path):
 def test_frozen_report_names_the_classifier_and_its_rate_on_real_images(setup):
     cfg, _, _, features, evaluator, data = setup
     features = copy.copy(features)
-    features.net = rl.freeze(TinyUViT())
+    features.net = freeze(TinyUViT())
     features.net.name, features.net.size = "toy_classifier", 8
-    report = rl.frozen_report(features, TARGET, data)
+    report = frozen_report(features, TARGET, data)
     assert (
         report["classifier"] == "toy_classifier"
         and report["input_size"] == 8
@@ -576,18 +614,19 @@ def test_frozen_report_names_the_classifier_and_its_rate_on_real_images(setup):
 def test_full_checkpoint_resume_matches_uninterrupted_run(setup, tmp_path, monkeypatch):
     cfg, base, sampler, features, evaluator, data = setup
     cfg.runs = ("grpo_gkl",)
-    labels = rl.condition_labels(cfg, 8, sampler.device)
+    cfg.distribution = "gkl"
+    labels = condition_labels(cfg, 8, sampler.device)
     base_statistics = sampler.sample(base, base, 8, 4, labels=labels)
     calibration = sampler.sample(base, base, 8, 4, labels=labels)
     full, resumed = tmp_path / "full", tmp_path / "resumed"
     full.mkdir()
     resumed.mkdir()
     args = ("grpo_gkl", 0, base, sampler, features, evaluator, None, data, cfg)
-    rl.run_method(*args, full, base_statistics, calibration, 4)
+    run_method(*args, full, base_statistics, calibration, 4)
     assert (full / "grpo_gkl_seed0" / "uvit.pt").exists()
     manifest = json.loads((full / "grpo_gkl_seed0" / "sampler_manifest.json").read_text())
     assert manifest["target_class"] == TARGET and manifest["source_checkpoint"] == cfg.checkpoint
-    original_update = rl.grpo_update
+    original_update = grpo_update
     calls = 0
 
     def interrupted(*args, **kwargs):
@@ -597,13 +636,13 @@ def test_full_checkpoint_resume_matches_uninterrupted_run(setup, tmp_path, monke
             raise KeyboardInterrupt("synthetic interruption")
         return original_update(*args, **kwargs)
 
-    monkeypatch.setattr(rl, "grpo_update", interrupted)
+    monkeypatch.setattr(trainer, "grpo_update", interrupted)
     with pytest.raises(KeyboardInterrupt):
-        rl.run_method(*args, resumed, base_statistics, calibration, 4)
+        run_method(*args, resumed, base_statistics, calibration, 4)
     interrupted_report = json.loads((resumed / "grpo_gkl_seed0" / "report.json").read_text())
     assert not interrupted_report["complete"] and interrupted_report["last_saved_iteration"] == 1
-    monkeypatch.setattr(rl, "grpo_update", original_update)
-    result = rl.run_method(*args, resumed, base_statistics, calibration, 4)
+    monkeypatch.setattr(trainer, "grpo_update", original_update)
+    result = run_method(*args, resumed, base_statistics, calibration, 4)
     assert result["complete"] and result["optimizer_updates"] == 4
     one = torch.load(full / "grpo_gkl_seed0" / "checkpoint.pt", weights_only=False)
     two = torch.load(resumed / "grpo_gkl_seed0" / "checkpoint.pt", weights_only=False)
@@ -671,28 +710,124 @@ def test_timm_classifier_preprocesses_and_keeps_the_graph():
 
 
 def test_uvit_loader_strips_the_module_prefix_and_freezes(tmp_path):
-    repo = tmp_path / "U-ViT"
-    (repo / "libs").mkdir(parents=True)
-    (repo / "libs" / "__init__.py").write_text("")
-    (repo / "libs" / "uvit.py").write_text(
-        "import torch\nfrom torch import nn\n\n\nclass UViT(nn.Module):\n"
-        "    def __init__(self, **settings):\n        super().__init__()\n"
-        "        self.settings = settings\n        self.weight = nn.Parameter(torch.zeros(2))\n"
+    architecture = dict(
+        fixture_config().architecture, img_size=8, patch_size=4, depth=2, embed_dim=16, num_heads=2
     )
-    checkpoint = tmp_path / "uvit.pth"
-    torch.save({"state_dict": {"module.weight": torch.tensor([1.5, 2.5])}}, checkpoint)
-    before = list(sys.path)
-    net = frozen_networks.load_uvit(str(repo), str(checkpoint), torch.device("cpu"))
-    try:
-        assert (
-            net.settings["img_size"] == 64 and net.settings["depth"] == 16 and net.settings["patch_size"] == 4
+    original = uvit.UViT(**architecture, use_checkpoint=False)
+    path = tmp_path / "uvit.pt"
+    torch.save({"state_dict": {f"module.{key}": value for key, value in original.state_dict().items()}}, path)
+    for trainable in (False, True):
+        loaded = frozen_networks.load_uvit(
+            architecture=architecture, checkpoint=path, device="cpu", trainable=trainable
         )
-        torch.testing.assert_close(net.weight.detach(), torch.tensor([1.5, 2.5]))
-        assert not net.training and all(not parameter.requires_grad for parameter in net.parameters())
-        trainable = frozen_networks.load_uvit(str(repo), str(checkpoint), torch.device("cpu"), trainable=True)
-        assert not trainable.training and all(parameter.requires_grad for parameter in trainable.parameters())
-        assert trainable.settings["use_checkpoint"] is True
-    finally:
-        sys.path[:] = before
-        for name in [name for name in sys.modules if name == "libs" or name.startswith("libs.")]:
-            del sys.modules[name]
+        assert not loaded.training and all(p.requires_grad == trainable for p in loaded.parameters())
+        assert model_hash(loaded) == model_hash(original)
+
+
+def test_weighted_class_mmd_uses_separately_calibrated_terms(setup):
+    cfg, _, _, features, _, data = setup
+    cfg.task_weight, cfg.distribution_weight = 1.0, 0.5
+    images, labels = data["target_holdout_x"], data["target_holdout_y"]
+    objective = build_objective(cfg, features, None, data["target_x"], images, images, labels, 4)
+    assert objective.needs_refresh and set(objective.scales) == {"class", "mmd"}
+    pieces = dict((component.kind, component) for _, component in objective.components)
+    query = images.clone().requires_grad_()
+    expected = pieces["class"].raw(query, labels) / objective.scales["class"]
+    expected = expected + 0.5 * pieces["mmd"].raw(query, labels) / objective.scales["mmd"]
+    actual = objective(query, labels)
+    torch.testing.assert_close(actual, expected)
+    torch.testing.assert_close(
+        torch.autograd.grad(actual.sum(), query)[0], torch.autograd.grad(expected.sum(), query)[0]
+    )
+
+
+@pytest.mark.skipif(
+    not torch.cuda.is_available(), reason="Public ImageNet entry points run on the CUDA server"
+)
+@pytest.mark.parametrize("method", ["grpo", "am"])
+def test_wallaby_public_training_and_evaluation(tmp_path, monkeypatch, method):
+    from distributional_rl.training import imagenet_runner as runner
+
+    class Encoder(nn.Module):
+        feature_dim = 4
+
+        def forward(self, images):
+            channels = images.mean(dim=(2, 3))
+            return torch.cat((channels, images.square().mean(dim=(1, 2, 3))[:, None]), dim=1)
+
+    class Classifier(nn.Module):
+        size = 64
+
+        def __init__(self, name):
+            super().__init__()
+            self.name = name
+            self.register_buffer("directions", torch.arange(1000).float().div(1000))
+
+        def forward(self, images):
+            return images.mean((1, 2, 3))[:, None] * self.directions
+
+    monkeypatch.setattr(frozen_networks, "DinoV2RewardEncoder", lambda **kwargs: Encoder())
+    monkeypatch.setattr(frozen_networks, "ClassClassifier", Classifier)
+    root = tmp_path / "canonical_real"
+    names = [f"wallaby_{i}.JPEG" for i in range(12)]
+    write_class_set(root, names, "train", target_class=104)
+    write_class_set(root, [f"validation_{i}.JPEG" for i in range(4)], "val", target_class=104, seed=1)
+    split = tmp_path / "split.json"
+    split.write_text(json.dumps({"train": names[:8], "holdout": names[8:]}))
+
+    recipe = compose_recipe(f"train_imagenet_{method}_class_mmd")
+    recipe["data"].update(path=str(root), split_file=str(split))
+    recipe["backbone"]["architecture"].update(patch_size=16, depth=2, embed_dim=16, num_heads=2)
+    checkpoint = tmp_path / "uvit.pt"
+    policy = uvit.UViT(**recipe["backbone"]["architecture"], use_checkpoint=False)
+    torch.save(policy.state_dict(), checkpoint)
+    recipe["backbone"]["checkpoint"] = str(checkpoint)
+    recipe["run"]["output"] = str(tmp_path / "results")
+    recipe["training"].update(iterations=1, rollout_size=4, save_every=1)
+    recipe["sampler"].update(steps=4, clip_x0=True)
+    recipe["evaluation"].update(eval_size=4, eval_every=1)
+    recipe["statistics"].update(stats_size=4, calibration_size=4)
+    recipe["hardware"]["max_microbatch"] = 4
+    recipe["method"]["training_times"] = 2
+    if method == "grpo":
+        recipe["method"].update(group_size=2, ppo_epochs=1)
+
+    summary = runner.train(recipe)
+    report = summary["runs"][0]
+    assert summary["complete"] and report["optimizer_updates"] == 1
+    repeated = runner.evaluate(recipe)
+    from distributional_rl.metrics.saved import score
+
+    folder = Path(recipe["run"]["output"]) / report["method"] / f"{report['method']}_seed0"
+    rescored = score(recipe, folder / "eval_00001_samples.pt")
+    for name in ("target_class_rate", "gaussian_feature_kl", "mmd2_unbiased"):
+        assert rescored[name] == pytest.approx(report["final_evaluation"][name])
+        assert repeated["pretrained"][name] == pytest.approx(summary["baseline"][name])
+        assert repeated[report["method"]][name] == pytest.approx(report["final_evaluation"][name])
+    if method == "grpo":
+        output = Path(recipe["run"]["output"]) / report["method"]
+        first_summary = output / f"{report['method']}_seed0/summary.json"
+        earlier = first_summary.read_bytes()
+        recipe["run"]["seed"] = 1
+        updated = runner.train(recipe)
+        assert updated["runs"][0]["seed"] == 1
+        assert first_summary.read_bytes() == earlier
+        assert (output / f"{report['method']}_seed1/summary.json").is_file()
+        recipe["run"]["seed"] = 0
+    recipe["objective"]["distribution_weight"] = 0.3
+    with pytest.raises(ValueError, match="objective differs"):
+        runner.evaluate(recipe)
+
+
+def test_pure_reward_loads_notebook_checkpoint(setup):
+    cfg, _, _, features, _, data = setup
+    cfg.task_weight, cfg.distribution_weight = 0, 1
+    images, labels = data["target_holdout_x"], data["target_holdout_y"]
+    previous = build_reward("mmd", features, data["target_x"], cfg, None)
+    previous.refresh(images)
+    previous.scale = 0.25
+    objective = build_objective(cfg, features, None, data["target_x"], images, images, labels, 4)
+    objective.load_state_dict(previous.state_dict())
+    assert objective.scales == {"mmd": 0.25}
+    assert objective.state_dict().keys() == previous.state_dict().keys()
+    torch.testing.assert_close(objective(images, labels), previous(images, labels))

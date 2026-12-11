@@ -1,5 +1,0 @@
-id: grpo_disc
-optimizer: grpo
-distribution: disc
-task_weight: 0
-distribution_weight: 1

@@ -1,5 +1,0 @@
-id: am_class_mmd
-optimizer: am
-distribution: mmd
-task_weight: 1
-distribution_weight: 0.1

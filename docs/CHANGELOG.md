@@ -1,4 +1,8 @@
-# Unified pipeline change log
+# Pipeline change log
+
+## Composed training recipes
+
+MNIST and the ImageNet64 Wallaby protocol now select the dataset, backbone, method and objective under `src/configs`. Both tasks use the same implementations of GRPO and lean Adjoint Matching. The root commands are `train.py`, `inference.py` and `calc_metrics.py`. [Usage and migration](../README.md)
 
 ## Automatic supplied-input Kaggle suite
 
@@ -10,7 +14,9 @@
 * Added disk planning/live guards, partial run reporting and independent compact/full ZIP export.
 * Scientific architectures, seeds, rewards, calibration, sampler, learning rates and update/evaluation budgets remain unchanged.
 
-## Removed from active execution
+## MNIST v0.2 consolidation
+
+### Removed from active execution
 
 * Duplicate notebook/Colab implementations and old four-stage entry notebooks.
 * Legacy online pixel discriminator, binary “any digit >=5” conditional objective,
@@ -23,7 +29,7 @@ Historical source, tests/configs and results are preserved in `archive/`,
 conditional weights remain on disk and in Git history, but are no longer tracked
 by the active branch. The current pipeline reads supplied Kaggle Inputs.
 
-## Consolidated
+### Consolidated
 
 * One Python package, strict common YAML and YAML-backed registry.
 * One sampler/terminal decoder, DigitNet architecture, noise representation and
@@ -31,7 +37,7 @@ by the active branch. The current pipeline reads supplied Kaggle Inputs.
 * One training lifecycle, checkpoint/log format, evaluation, plots and two-process runner.
 * One six-cell `notebooks/run_experiments.ipynb`.
 
-## Corrected
+### Corrected
 
 * Originally clean **training** sources only, official-test origin required.
 * Official MNIST test replaces the former clean-subset holdout for evaluation.
@@ -57,10 +63,6 @@ by the active branch. The current pipeline reads supplied Kaggle Inputs.
   full/compact checksum-indexed ZIPs and synthetic integration tests.
 
 ## Concurrent repository updates
-
-Commits `ba5e837` and `2890e76` were also preserved during the automatic Kaggle
-suite update, including the independent ImageNet64 notebook/source/split and tests.
-Its test file received Ruff formatting; its scientific implementation was retained.
 
 Remote commits `c169655`, `f52b2e0` and `18ed7d2` arrived during the refactor.
 Their ImageNet64/DINO head and Wallaby preparation/download utilities are retained

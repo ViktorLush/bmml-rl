@@ -1,0 +1,9 @@
+steps: 100
+clip_x0: False
+schedule: vp
+beta_min: 0.1
+beta_max: 20.0
+num_train_timesteps: 1000
+prediction_type: epsilon
+timestep_spacing: trailing
+image_shape: [3, 64, 64]  # ImageNet64 U-ViT checkpoint input, CHW.
