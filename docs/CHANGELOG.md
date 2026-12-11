@@ -1,6 +1,22 @@
-# Unified pipeline change log
+# Pipeline change log
 
-## Removed from active execution
+## Composed training recipes
+
+MNIST and the ImageNet64 Wallaby protocol now select the dataset, backbone, method and objective under `src/configs`. Both tasks use the same implementations of GRPO and lean Adjoint Matching. The root commands are `train.py`, `inference.py` and `calc_metrics.py`. [Usage and migration](../README.md)
+
+## Automatic supplied-input Kaggle suite
+
+* Expanded defaults to ten symmetric GRPO/AM runs, including both combined AM lambdas and GRPO-MMD.
+* Added a read-only conditioning/scheduler/source identity/hash audit and evidence-based provenance verdicts; YAML declarations cannot certify train-only exposure.
+* Preserved the two supplied inputs unchanged; no data preparation or DDPM pretraining stage in the main notebook.
+* Bound D, generated caches and calibration to source-model lineage.
+* Added independent configuration copies, mapped CUDA device locks, bounded OOM retries, previous-state recovery and per-worker failure continuation.
+* Added disk planning/live guards, partial run reporting and independent compact/full ZIP export.
+* Scientific architectures, seeds, rewards, calibration, sampler, learning rates and update/evaluation budgets remain unchanged.
+
+## MNIST v0.2 consolidation
+
+### Removed from active execution
 
 * Duplicate notebook/Colab implementations and old four-stage entry notebooks.
 * Legacy online pixel discriminator, binary “any digit >=5” conditional objective,
@@ -13,7 +29,7 @@ Historical source, tests/configs and results are preserved in `archive/`,
 conditional weights remain on disk and in Git history, but are no longer tracked
 by the active branch. The current pipeline reads supplied Kaggle Inputs.
 
-## Consolidated
+### Consolidated
 
 * One Python package, strict common YAML and YAML-backed registry.
 * One sampler/terminal decoder, DigitNet architecture, noise representation and
@@ -21,7 +37,7 @@ by the active branch. The current pipeline reads supplied Kaggle Inputs.
 * One training lifecycle, checkpoint/log format, evaluation, plots and two-process runner.
 * One six-cell `notebooks/run_experiments.ipynb`.
 
-## Corrected
+### Corrected
 
 * Originally clean **training** sources only, official-test origin required.
 * Official MNIST test replaces the former clean-subset holdout for evaluation.

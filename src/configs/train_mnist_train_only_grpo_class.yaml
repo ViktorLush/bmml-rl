@@ -1,0 +1,9 @@
+defaults:
+  - mnist_training_components
+  - run: mnist_protocol
+  - classifier: mnist_digitnet
+  - data: mnist_observed_digits
+  # This study requires a checkpoint with verified official-train-only provenance.
+  - backbone: mnist_verified_train_ddpm
+  - method: mnist_grpo
+  - objective: mnist_class

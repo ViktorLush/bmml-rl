@@ -1,0 +1,4 @@
+defaults:
+  - mnist_ddpm_checkpoint
+  - _self_
+provenance_policy: report

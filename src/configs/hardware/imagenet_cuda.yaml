@@ -1,0 +1,4 @@
+max_microbatch: 64
+memory_fraction: 0.8
+sampling_profile_seed: 662
+training_profile_seed: 771

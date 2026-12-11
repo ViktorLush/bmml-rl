@@ -1,19 +1,32 @@
-from pathlib import Path
 import json
+from copy import deepcopy
+
 import numpy as np
 import pytest
 import torch
-from diffusers import UNet2DModel, DDPMScheduler
-from mnist_ft.config import load_config
-from mnist_ft.auxiliary import prepare_experiment_suite
+from diffusers import DDPMScheduler, UNet2DModel
 
-ROOT = Path(__file__).resolve().parents[1]
+from distributional_rl.config.mnist import load_config
+from distributional_rl.training.mnist_preparation import prepare_experiment_suite
+
 torch.set_num_threads(2)
 
 
+@pytest.fixture(scope="session")
+def smoke_config():
+    from configs import recipe_names
+
+    names = [
+        name.removeprefix("train_mnist_")
+        for name in recipe_names()
+        if name.startswith(("train_mnist_grpo_", "train_mnist_am_", "train_mnist_sft"))
+    ]
+    return load_config("smoke_mnist_grpo_class", experiments=names)
+
+
 @pytest.fixture
-def config(tmp_path):
-    c = load_config([ROOT / "configs/smoke.yaml"])
+def config(tmp_path, smoke_config):
+    c = deepcopy(smoke_config)
     n = 1000
     rng = np.random.default_rng(42)
     clean = rng.integers(0, 256, (n, 28, 28), dtype=np.uint8)

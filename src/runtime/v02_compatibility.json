@@ -1,0 +1,40 @@
+{
+  "source_commit": "2890e76dc807179cd5e6f3d2181f717efc9b6eab",
+  "source_hash": "d034f97e70b9305df2721bab296f01a34e8ecb7aa209c97d8be629c29da16329",
+  "refactored_hash": "51e4d61aa5a6576178f25206767754adb3075e2dfd34f1cc8508fa5c6de3e560",
+  "implicit_fields": {
+    "data": {
+      "name": "mnist"
+    },
+    "model": {
+      "name": "conditional_ddpm"
+    },
+    "discriminator": {
+      "fake_pool_seed": 71003,
+      "validation_fake_seed": 71004
+    },
+    "rewards": {
+      "calibration_seed": 71002
+    },
+    "statistics": {
+      "base_seed": 71001
+    },
+    "evaluation": {
+      "kid_subset_size": 500,
+      "manifold_max_points": 2000,
+      "reference_seed": 20261204,
+      "real_split_seed": 20261205,
+      "kid_seed_stream": 500
+    }
+  },
+  "hardware_seeds": {
+    "sampling_profile_seed": 662,
+    "training_profile_seed": 771
+  },
+  "audited_source_hash": "4c0bf9d4a3e69eeefadb1368ba7ef28665853cd1942c73135df56c015ae3091c",
+  "composed_source_hash": "dbace0d163ce11ee867560413580d76621f916cb5e6df20366d6106f4d2610b2",
+  "compatible_protocol_hashes": [
+    "e65a85a587940d20b7ebfb6436c239f7a1cbed1526848457776219729ea143ea",
+    "56e7cbb33c55149e8efdac76b13dd71bda124174f1dafd5b21ec951da35307fa"
+  ]
+}

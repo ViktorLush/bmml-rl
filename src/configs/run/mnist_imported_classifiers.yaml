@@ -1,0 +1,6 @@
+defaults:
+  - mnist_suite
+  - _self_
+# Keep new checkpoints separate from the classifier source at results/shared.
+output: results/imported_classifiers
+smoke: False

@@ -1,5 +1,0 @@
-output: /kaggle/working/results
-hardware:
-  accelerator: cuda
-  devices: [0, 1]
-  require_two_gpus: true

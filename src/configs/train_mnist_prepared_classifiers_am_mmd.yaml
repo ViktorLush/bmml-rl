@@ -1,0 +1,9 @@
+defaults:
+  - mnist_training_components
+  - run: mnist_imported_classifiers
+  # Restore both matched DigitNets from an earlier MNIST preparation.
+  - classifier: mnist_prepared_digitnets
+  - data: mnist_observed_digits
+  - backbone: mnist_conditional_ddpm
+  - method: mnist_am
+  - objective: mnist_mmd

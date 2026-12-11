@@ -3,25 +3,42 @@ requires = ["setuptools==80.9.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "mnist-distributional-rl"
-version = "0.2.0"
-description = "Unified conditional MNIST GRPO and lean Adjoint Matching with frozen distributional rewards"
+name = "bmml-rl"
+version = "0.3.0"
+description = "Distributional rewards for diffusion fine-tuning on conditional MNIST and ImageNet64"
 requires-python = ">=3.11,<3.14"
 dependencies = [
   "torch==2.8.0", "torchvision==0.23.0", "diffusers==0.35.2",
   "numpy==2.2.6", "scipy==1.15.3", "scikit-learn==1.6.1",
   "matplotlib==3.10.3", "pandas==2.2.3", "PyYAML==6.0.2",
-  "safetensors==0.6.2", "huggingface-hub==0.34.4",
+  "safetensors==0.6.2", "huggingface-hub==0.34.4", "hydra-core==1.3.2", "timm==1.0.22",
 ]
 [project.optional-dependencies]
 dev = ["pytest==8.4.0", "ruff==0.11.13", "nbformat==5.10.4"]
 [project.scripts]
-mnist-ft = "mnist_ft.cli:main"
-[tool.setuptools.packages.find]
-where = ["src"]
+mnist-ft = "distributional_rl.mnist_cli:main"
+bmml-train = "distributional_rl.cli:train"
+bmml-evaluate = "distributional_rl.cli:evaluate"
+bmml-metrics = "distributional_rl.cli:metrics"
+[tool.setuptools]
+packages = [
+  "distributional_rl", "distributional_rl.config", "distributional_rl.data",
+  "distributional_rl.evaluation", "distributional_rl.methods", "distributional_rl.metrics",
+  "distributional_rl.models", "distributional_rl.reporting", "distributional_rl.rewards",
+  "distributional_rl.runtime", "distributional_rl.samplers", "distributional_rl.training",
+  "configs", "mnist_ft",
+]
+[tool.setuptools.package-dir]
+distributional_rl = "src"
+configs = "src/configs"
+mnist_ft = "compat/mnist_ft"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 [tool.ruff]
 line-length = 110
 [tool.setuptools.package-data]
-mnist_ft = ["defaults.yaml", "experiment_configs/*.yaml", "known_reference.json"]
+configs = ["*.yaml", "*/*.yaml"]
+mnist_ft = ["*.json"]
+"distributional_rl.data" = ["*.json"]
+"distributional_rl.models" = ["LICENSE.uvit"]
+"distributional_rl.runtime" = ["*.json"]

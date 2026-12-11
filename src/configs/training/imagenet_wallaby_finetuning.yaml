@@ -1,0 +1,6 @@
+iterations: 500
+rollout_size: 64
+learning_rate: 0.00001
+weight_decay: 0.0
+max_grad_norm: 1.0
+save_every: 5

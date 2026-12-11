@@ -1,0 +1,6 @@
+defaults:
+  - imagenet_training_components
+  - data: imagenet_wallaby
+  - backbone: imagenet_uvit_m4
+  - method: imagenet_grpo
+  - objective: imagenet_class_disc

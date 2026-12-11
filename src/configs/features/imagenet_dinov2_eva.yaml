@@ -1,0 +1,8 @@
+dinov2_repo: assets/dinov2
+dinov2_weights: assets/dinov2_vitb14_pretrain.pth
+encoder_architecture: vit_base
+encoder_size: 224
+feature_microbatch: 32
+discriminator_head: checkpoints/discriminator_dino_r1_step_1000.pt
+classifier: eva02_base_patch14_448.mim_in22k_ft_in1k
+evaluator_classifier: eva02_large_patch14_448.mim_in22k_ft_in1k

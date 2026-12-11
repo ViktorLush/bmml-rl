@@ -1,5 +1,0 @@
-id: am_gkl
-optimizer: am
-distribution: gkl
-task_weight: 0
-distribution_weight: 1

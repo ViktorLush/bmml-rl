@@ -1,5 +1,0 @@
-id: am_disc
-optimizer: am
-distribution: disc
-task_weight: 0
-distribution_weight: 1
