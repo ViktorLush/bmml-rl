@@ -6,29 +6,28 @@ import os
 import subprocess
 import sys
 import tempfile
-from .config import Config, experiment_spec, load_config, validate
+from .config import Config, load_config, validate
 from .utils import atomic_json, file_lock
 
 
 def make_config(
-    repo_path,
+    recipe,
     dataset_path,
     pretrained_path,
     output_dir,
     experiments=None,
-    resume=True,
+    resume=None,
     classifier_artifacts=None,
 ):
-    repo_path = Path(repo_path)
-    if not (repo_path / "src/mnist_ft").is_dir():
-        raise ValueError("REPO_PATH must point to the cloned research repository")
-    c = load_config([repo_path / "configs/common.yaml", repo_path / "configs/kaggle.yaml"])
+    # Notebooks from v0.2 supplied the repository root as the first argument.
+    if (Path(recipe) / "src/mnist_ft").is_dir():
+        recipe = "train_midtrain_mnist_grpo_class"
+    c = load_config(recipe, experiments=experiments, all_experiments=True)
     c.data["path"] = str(Path(dataset_path).resolve())
     c.model["pretrained_path"] = str(Path(pretrained_path).resolve())
     c.output = str(Path(output_dir).resolve())
-    c.runner["resume"] = bool(resume)
-    if experiments is not None:
-        c.experiments = list(experiments)
+    if resume is not None:
+        c.runner["resume"] = bool(resume)
     if classifier_artifacts:
         c.classifier["artifacts"] = str(Path(classifier_artifacts).resolve())
     validate(c)
@@ -42,7 +41,6 @@ def assign_queues(experiments, devices):
         raise ValueError("Duplicate experiment IDs would collide")
     queues = {device: [] for device in devices}
     for i, name in enumerate(experiments):
-        experiment_spec(name)
         queues[devices[i % len(devices)]].append(name)
     return queues
 
@@ -88,8 +86,8 @@ def run_experiments(c: Config):
         import torch
 
         devices = c.hardware["devices"]
-        if len(devices) != 2 or torch.cuda.device_count() <= max(devices):
-            raise RuntimeError("The suite requires two distinct visible CUDA GPUs (Kaggle T4 × 2)")
+        if torch.cuda.device_count() <= max(devices):
+            raise RuntimeError(f"Configured CUDA devices {devices} are not all visible")
     else:
         if not c.smoke:
             raise RuntimeError("CPU workers are for synthetic fixtures only")

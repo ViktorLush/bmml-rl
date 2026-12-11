@@ -18,7 +18,7 @@ def profile_microbatch(model, step_fn, cfg, device, label, work_items=None):
         while size <= cfg.max_microbatch:
             model.load_state_dict(state)
             optimizer = torch.optim.AdamW(
-                model.parameters(), lr=cfg.learning_rate, weight_decay=getattr(cfg, "weight_decay", 0.0)
+                model.parameters(), lr=cfg.learning_rate, weight_decay=cfg.weight_decay
             )
             try:
                 torch.cuda.reset_peak_memory_stats(device)
@@ -66,11 +66,7 @@ def profile_microbatch(model, step_fn, cfg, device, label, work_items=None):
 def optimizer_config(c, spec):
     from types import SimpleNamespace
 
-    values = {**c.training, **c.grpo}
-    values["training_times"] = (
-        c.am["training_times"] if spec["optimizer"] == "am" else c.grpo["training_times"]
-    )
-    return SimpleNamespace(**values)
+    return SimpleNamespace(**c.training, **c.methods[spec["id"]])
 
 
 def profile_policy(c, spec, net, shared, reward):
@@ -89,7 +85,7 @@ def profile_policy(c, spec, net, shared, reward):
     work = c.training["rollout_size"] * (
         1 if spec["optimizer"] == "sft" else min(cfg.training_times, shared.sampler.num_actions)
     )
-    with isolated_rng(771):
+    with isolated_rng(c.hardware["training_profile_seed"]):
         labels = rollout_labels(c, 1, shared.sampler.device)
         rollout = (
             shared.sampler.sample(net, shared.base, len(labels), shared.microbatch, True, labels=labels)
@@ -117,6 +113,7 @@ def profile_policy(c, spec, net, shared, reward):
             max_microbatch=min(c.hardware["max_microbatch"], work),
             memory_fraction=c.hardware["memory_fraction"],
             learning_rate=cfg.learning_rate,
+            weight_decay=cfg.weight_decay,
         )
         return profile_microbatch(net, probe, profile_cfg, shared.sampler.device, spec["id"], work_items=work)
 

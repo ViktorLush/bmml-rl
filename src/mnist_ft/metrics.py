@@ -80,11 +80,11 @@ def stream_seed(stream):
     return _stream_seed(0, stream)
 
 
-def kid_polynomial(a, b, subsets=20, subset_size=500):
+def kid_polynomial(a, b, *, subsets, subset_size, seed_stream):
     """Unbiased polynomial-kernel MMD; returns mean and standard error across deterministic subsets."""
     n = min(subset_size, len(a), len(b))
     values = []
-    rng = np.random.default_rng(stream_seed(500))
+    rng = np.random.default_rng(stream_seed(seed_stream))
     if n < 2:
         return float("nan"), float("nan")
     for _ in range(subsets):
@@ -103,7 +103,7 @@ def kid_polynomial(a, b, subsets=20, subset_size=500):
     return float(np.mean(values)), float(np.std(values, ddof=1) / math.sqrt(len(values)))
 
 
-def manifold_metrics(reference, generated, k=5, max_points=2000):
+def manifold_metrics(reference, generated, *, k, max_points):
     """Exact PRDC precision, recall and coverage on fixed feature subsets."""
     reference = reference[:max_points].float().numpy()
     generated = generated[:max_points].float().numpy()

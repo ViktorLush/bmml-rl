@@ -1,0 +1,8 @@
+defaults:
+  - mnist_training_components
+  - run: mnist_protocol
+  - classifier: mnist_digitnet
+  - data: mnist_observed_digits
+  - backbone: mnist_conditional_ddpm
+  - method: mnist_am
+  - objective: mnist_mmd

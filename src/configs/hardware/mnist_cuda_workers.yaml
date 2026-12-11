@@ -1,0 +1,8 @@
+accelerator: cuda
+devices: [0, 1]
+max_microbatch: 2048
+memory_fraction: 0.8
+cpu_microbatch: 4
+threads: 2
+sampling_profile_seed: 662
+training_profile_seed: 771

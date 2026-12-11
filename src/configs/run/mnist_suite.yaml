@@ -1,0 +1,4 @@
+seed: 0
+split_seed: 2026
+# Ordered set of runs for the MNIST suite command (--all).
+experiments: [grpo_class, grpo_disc, grpo_class_disc_003, grpo_class_disc_010, am_class, am_disc, am_mmd]

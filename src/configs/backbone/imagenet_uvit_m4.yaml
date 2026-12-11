@@ -1,0 +1,12 @@
+name: uvit_m4
+checkpoint: assets/imagenet64_uvit_mid.pth
+architecture:
+  img_size: 64
+  patch_size: 4
+  embed_dim: 768
+  depth: 16
+  num_heads: 12
+  mlp_ratio: 4
+  qkv_bias: False
+  num_classes: 1000
+  in_chans: 3

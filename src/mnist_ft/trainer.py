@@ -7,9 +7,9 @@ import time
 import shutil
 import numpy as np
 import torch
-import yaml
+from configs import dump_config
 from .auxiliary import load_shared
-from .config import Config, experiment_spec
+from .config import Config
 from .diffusion import balanced_labels, rollout_labels, export_model
 from .evaluation import evaluate_model
 from .logging import RunLogger, scalar_stats
@@ -25,7 +25,6 @@ from .utils import (
     rng_state,
     restore_rng,
     signature,
-    scientific_config,
     stream_seed,
     synchronize,
     chunks,
@@ -41,16 +40,18 @@ def run(c: Config, device, stop_after=None):
 
 def _run(c, device, root, stop_after):
     shared = load_shared(c, device)
-    spec = experiment_spec(c.experiment)
+    spec = c.specs[c.experiment]
     shared_sig = signature(shared.manifest)
     contract = {
         "protocol": "conditional_AM_source_v2",
         "shared_signature": shared_sig,
         "experiment": spec,
-        "scientific_config": scientific_config(c),
+        "scientific_config": shared.manifest["scientific_config"],
         "sampler": shared.manifest["files"]["sampler_manifest.json"],
         "reference": shared.manifest["source_model_sha256"],
     }
+    if "grpo" not in shared.manifest["scientific_config"]:
+        contract["method"] = c.methods[c.experiment]
     expected = bind_run(root, contract)
     status_path = root / "status.json"
     completion = root / "completion.json"
@@ -64,7 +65,7 @@ def _run(c, device, root, stop_after):
     logger = RunLogger(root)
     for name in ("checkpoints", "samples", "evaluation", "figures"):
         (root / name).mkdir(exist_ok=True)
-    (root / "config.yaml").write_text(yaml.safe_dump(c.to_dict(), sort_keys=False))
+    (root / "config.yaml").write_text(dump_config(c.to_dict()))
     net = copy.deepcopy(shared.base).requires_grad_(True).float().eval()
     reward = shared.reward(spec, c)
     cfg = optimizer_config(c, spec)
@@ -234,7 +235,9 @@ def _run(c, device, root, stop_after):
             ):
                 meter.phase = "statistics"
                 t = time.perf_counter()
-                cond = balanced_labels(c.statistics["buffer_size"], device=device)
+                cond = balanced_labels(
+                    c.statistics["buffer_size"], classes=c.model["target_classes"], device=device
+                )
                 with isolated_rng(stream_seed(c.seed, 100000 + iteration)):
                     buffer = shared.sampler.sample(
                         net, shared.base, len(cond), shared.microbatch, labels=cond

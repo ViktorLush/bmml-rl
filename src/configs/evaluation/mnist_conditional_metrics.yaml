@@ -1,0 +1,12 @@
+samples: 512
+every: 20
+seed: 81023
+reference_limit_per_class: 10000
+kid_subsets: 20
+manifold_k: 5
+nearest_examples: 25
+kid_subset_size: 500
+manifold_max_points: 2000
+reference_seed: 20261204
+real_split_seed: 20261205
+kid_seed_stream: 500

@@ -42,7 +42,7 @@ def load_data(path):
     return data
 
 
-def make_splits(data, split_seed=2026, validation_fraction=0.2):
+def make_splits(data, split_seed, validation_fraction):
     allowed = ~data["is_corrupted"] & ~data["source_is_test"]
     rng = np.random.default_rng(split_seed)
     train, validation = [], []

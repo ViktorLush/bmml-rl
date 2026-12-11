@@ -1,0 +1,11 @@
+defaults:
+  - discriminator: mnist_fixture
+  - training: mnist_fixture
+  - sampler: mnist_fixture
+  - statistics: mnist_fixture
+  - rewards: mnist_fixture
+  - evaluation: mnist_fixture
+  - checkpoint: mnist_fixture
+  - hardware: mnist_fixture_cpu
+  - runner: mnist_suite_runner
+  - plotting: mnist_fixture

@@ -71,6 +71,12 @@ def test_evaluation_report_regeneration_and_both_archives(prepared, monkeypatch)
     from mnist_ft.diffusion import DDPMSampler
 
     monkeypatch.setattr(DDPMSampler, "sample", forbidden)
+    from configs import compose_recipe
+    from distributional_rl.saved_metrics import score
+
+    recipe = compose_recipe("smoke_mnist_grpo_class", [f"run.output={root}"])
+    rescored = score(recipe, root / "runs/grpo_class/evaluation/iteration_00002/samples")
+    assert rescored["mmd2"] == pytest.approx(next(row["mmd2"] for row in result if row["iteration"] == 2))
     generate_report(c)
     full = export_artifacts(c)
     compact = export_artifacts(c, compact=True)

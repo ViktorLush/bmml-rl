@@ -12,6 +12,12 @@ import sys
 import numpy as np
 import torch
 
+from distributional_rl.torch_utils import (
+    chunks as chunks,
+    require_finite as require_finite,
+    synchronize as synchronize,
+)
+
 
 def stream_seed(seed, stream):
     return int(np.random.SeedSequence([seed, int(stream)]).generate_state(1, dtype=np.uint32)[0])
@@ -122,11 +128,6 @@ def save_history(rows, path):
     os.replace(temp, path)
 
 
-def synchronize(device):
-    if device.type == "cuda":
-        torch.cuda.synchronize(device)
-
-
 def seed_all(seed):
     random.seed(seed)
     np.random.seed(seed)
@@ -137,15 +138,6 @@ def seed_all(seed):
 
 def freeze(model):
     return model.eval().requires_grad_(False)
-
-
-def require_finite(name, tensor):
-    if not torch.isfinite(tensor).all():
-        raise FloatingPointError(f"Non-finite {name}; run is not complete")
-
-
-def chunks(length, size):
-    return (slice(i, min(i + size, length)) for i in range(0, length, size))
 
 
 def model_hash(model):
@@ -166,7 +158,7 @@ def isolated_rng(seed):
         restore_rng(state)
 
 
-def setup_device(c, logical_device=0):
+def setup_device(c, logical_device=None):
     torch.set_num_threads(c.hardware["threads"])
     seed_all(c.seed)
     torch.backends.cudnn.benchmark = False
@@ -177,12 +169,16 @@ def setup_device(c, logical_device=0):
         return torch.device("cpu")
     if not torch.cuda.is_available():
         raise RuntimeError("CUDA required. Select Kaggle T4 × 2; CPU is for synthetic smoke tests only")
+    if logical_device is None:
+        logical_device = c.hardware["devices"][0]
+    if logical_device >= torch.cuda.device_count():
+        raise ValueError(f"CUDA device {logical_device} is not visible")
     return torch.device(f"cuda:{logical_device}")
 
 
 def scientific_config(c):
     value = c.to_dict()
-    for key in ("output", "experiments", "experiment", "runner", "plotting"):
+    for key in ("output", "experiments", "experiment", "specs", "methods", "runner", "plotting"):
         value.pop(key)
     # Locations and physical execution do not change the mathematical protocol.
     value["data"].pop("path")
@@ -215,6 +211,7 @@ def science_hash():
     names = (
         "utils.py",
         "config.py",
+        "provenance.py",
         "data.py",
         "diffusion.py",
         "models.py",
@@ -227,4 +224,8 @@ def science_hash():
         "metrics.py",
     )
     root = Path(__file__).parent
-    return signature({name: sha256(root / name) for name in names})
+    hashes = {name: sha256(root / name) for name in names}
+    for name in ("diffusion.py", "optimizers.py", "torch_utils.py"):
+        shared_path = Path("distributional_rl") / name
+        hashes[str(shared_path)] = sha256(root.parent / shared_path)
+    return signature(hashes)

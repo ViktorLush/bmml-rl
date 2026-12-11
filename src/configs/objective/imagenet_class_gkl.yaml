@@ -1,0 +1,4 @@
+name: class_gkl
+distribution: gkl
+task_weight: 1.0
+distribution_weight: 0.5

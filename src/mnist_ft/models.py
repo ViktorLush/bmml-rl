@@ -6,7 +6,7 @@ from .utils import freeze, chunks
 
 
 class DigitNet(nn.Module):
-    def __init__(self, feature_dim=32):
+    def __init__(self, feature_dim):
         super().__init__()
         self.body = nn.Sequential(
             nn.Conv2d(1, 32, 3, padding=1),
@@ -65,7 +65,7 @@ class FeatureMap(nn.Module):
 class ConditionalDiscriminator(nn.Module):
     """AM's 36→64→1 MLP plus a projection embedding; input features remain 36-d."""
 
-    def __init__(self, feature_dim=36, hidden_dim=64, num_classes=10):
+    def __init__(self, feature_dim, hidden_dim, num_classes):
         super().__init__()
         self.hidden = nn.Sequential(nn.Linear(feature_dim, hidden_dim), nn.SiLU())
         self.head = nn.Linear(hidden_dim, 1)

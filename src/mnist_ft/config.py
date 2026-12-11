@@ -1,10 +1,9 @@
-"""One strict, serializable configuration and YAML-backed experiment registry."""
+"""Resolved settings shared by MNIST training, evaluation and checkpoint workers."""
 
-from copy import deepcopy
+import re
 from dataclasses import dataclass, asdict, replace
-from pathlib import Path
 from typing import Any
-import yaml
+from configs import compose_recipe
 
 
 @dataclass
@@ -15,14 +14,14 @@ class Config:
     smoke: bool
     experiment: str
     experiments: list[str]
+    specs: dict[str, dict]
     data: dict[str, Any]
     model: dict[str, Any]
     classifier: dict[str, Any]
     discriminator: dict[str, Any]
     training: dict[str, Any]
     sampler: dict[str, Any]
-    grpo: dict[str, Any]
-    am: dict[str, Any]
+    methods: dict[str, dict]
     statistics: dict[str, Any]
     rewards: dict[str, Any]
     evaluation: dict[str, Any]
@@ -35,62 +34,108 @@ class Config:
         return asdict(self)
 
     def for_experiment(self, name: str) -> "Config":
-        experiment_spec(name)
-        return replace(self, experiment=name)
+        if name not in self.specs:
+            raise ValueError(f"No resolved objective for {name}")
+        return replace(
+            self,
+            experiment=name,
+            experiments=[name],
+            specs={name: self.specs[name]},
+            methods={name: self.methods[name]},
+        )
 
 
-def merge(base: dict, update: dict, prefix: str = "") -> dict:
-    result = deepcopy(base)
-    if not isinstance(update, dict):
-        raise ValueError(f"Expected mapping at {prefix}")
-    for key, value in update.items():
-        if key not in result:
-            raise ValueError(f"Unknown configuration key: {prefix}{key}")
-        result[key] = merge(result[key], value, f"{prefix}{key}.") if isinstance(result[key], dict) else value
-    return result
-
-
-def experiment_spec(name: str) -> dict:
-    if not isinstance(name, str) or "/" in name or ".." in name:
-        raise ValueError("Invalid experiment identifier")
-    path = Path(__file__).with_name("experiment_configs") / f"{name}.yaml"
-    if not path.is_file():
-        raise ValueError(f"Unknown experiment: {name}")
-    spec = yaml.safe_load(path.read_text())
-    if set(spec) != {"id", "optimizer", "distribution", "task_weight", "distribution_weight"}:
-        raise ValueError("Invalid experiment schema")
+def validate_spec(name: str, spec: dict) -> None:
     if (
-        spec["id"] != name
+        not re.fullmatch(r"[a-z0-9_]+", name)
+        or spec["id"] != name
         or spec["optimizer"] not in ("grpo", "am", "sft")
         or spec["distribution"] not in ("none", "disc", "mmd", "gkl")
     ):
-        raise ValueError("Invalid optimizer/reward combination")
+        raise ValueError(f"Invalid optimizer/reward combination for {name}")
     if min(spec["task_weight"], spec["distribution_weight"]) < 0:
         raise ValueError("Reward weights must be nonnegative")
     if spec["optimizer"] != "sft" and spec["task_weight"] + spec["distribution_weight"] <= 0:
         raise ValueError("An RL experiment needs a nonzero reward")
     if (spec["distribution"] == "none") != (spec["distribution_weight"] == 0):
         raise ValueError("Distribution reward and weight disagree")
-    return spec
 
 
-def load_config(paths=(), overrides=()) -> Config:
-    values = yaml.safe_load(Path(__file__).with_name("defaults.yaml").read_text())
-    for path in paths:
-        overlay = yaml.safe_load(Path(path).read_text()) or {}
-        # An experiment overlay selects an entry in the canonical registry.
-        if "id" in overlay:
-            if overlay != experiment_spec(overlay["id"]):
-                raise ValueError("Experiment overlay disagrees with registry")
-            overlay = {"experiment": overlay["id"]}
-        values = merge(values, overlay)
-    for expression in overrides:
-        key, value = expression.split("=", 1)
-        update = yaml.safe_load(value)
-        for part in reversed(key.split(".")):
-            update = {part: update}
-        values = merge(values, update)
-    c = Config(**values)
+def experiment_spec(values: dict) -> dict:
+    objective = values["objective"]
+    method = values["method"]["name"]
+    name = "sft" if method == "sft" else f"{method}_{objective['name']}"
+    return {
+        "id": name,
+        "optimizer": method,
+        "distribution": objective["distribution"],
+        "task_weight": objective["task_weight"],
+        "distribution_weight": objective["distribution_weight"],
+    }
+
+
+def build_config(values: dict) -> Config:
+    """Bind one fully resolved recipe to the MNIST research pipeline."""
+    spec = experiment_spec(values)
+    name = spec["id"]
+    run = values["run"]
+    c = Config(
+        seed=run["seed"],
+        split_seed=run["split_seed"],
+        output=run["output"],
+        smoke=run["smoke"],
+        experiment=name,
+        experiments=[name],
+        specs={name: spec},
+        data=values["data"],
+        model=values["backbone"],
+        classifier=values["classifier"],
+        discriminator=values["discriminator"],
+        training=values["training"],
+        sampler=values["sampler"],
+        methods={name: values["method"]},
+        statistics=values["statistics"],
+        rewards=values["rewards"],
+        evaluation=values["evaluation"],
+        checkpoint=values["checkpoint"],
+        hardware=values["hardware"],
+        runner=values["runner"],
+        plotting=values["plotting"],
+    )
+    validate(c)
+    return c
+
+
+def load_config(recipe: str, overrides=(), *, experiments=None, all_experiments=False) -> Config:
+    """Compose the requested recipes once, before preparation or worker launch."""
+    values = compose_recipe(recipe, overrides)
+    c = build_config(values)
+    if experiments is None:
+        experiments = values["run"]["experiments"] if all_experiments else [c.experiment]
+    c.experiments = list(experiments)
+    fixture_methods = {values["method"]["name"]: values["method"]}
+    for name in c.experiments:
+        if name == c.experiment:
+            continue
+        variant = compose_recipe(f"train_midtrain_mnist_{name}", overrides)
+        spec = experiment_spec(variant)
+        if spec["id"] != name:
+            raise ValueError(f"Recipe for {name} selected a different objective")
+        # A scientific suite shares preparation and a common protocol. Independent
+        # recipes with different training settings must use separate invocations.
+        if not c.smoke and any(
+            variant[key] != value for key, value in values.items() if key not in ("method", "objective")
+        ):
+            raise ValueError(f"{name} requires its own run and output directory")
+        method = variant["method"]
+        if c.smoke and method["name"] != "sft":
+            kind = method["name"]
+            if kind not in fixture_methods:
+                entry = values["run"]["fixture_methods"][kind]
+                fixture_methods[kind] = compose_recipe(entry, overrides)["method"]
+            method = fixture_methods[kind]
+        c.specs[name] = spec
+        c.methods[name] = method
     validate(c)
     return c
 
@@ -100,12 +145,10 @@ def validate(c: Config) -> None:
         raise ValueError("Declare model.pretraining_exposure as unknown, train_only or train_test")
     if c.seed != 0:
         raise ValueError("The canonical protocol fixes the experimental seed to 0; no multi-seed sweep")
-    if (
-        c.model["conditional"] is not True
-        or c.model["num_classes"] != 10
-        or c.model["target_classes"] != [5, 6, 7, 8, 9]
-    ):
+    if c.model["num_classes"] != 10 or c.model["target_classes"] != [5, 6, 7, 8, 9]:
         raise ValueError("The canonical conditional protocol requires ten embeddings and target classes 5–9")
+    if c.sampler["type"] != "stochastic_ddpm":
+        raise ValueError("MNIST requires the stochastic DDPM sampler")
     if c.sampler["terminal_decoder"] != "frozen_reference" or c.sampler["timestep_spacing"] != "linspace":
         raise ValueError("The canonical sampler requires linspace and the frozen reference decoder")
     if c.sampler["prediction_type"] != "epsilon" or c.sampler["variance_type"] != "fixed_small":
@@ -119,15 +162,13 @@ def validate(c: Config) -> None:
     if (
         c.discriminator["type"] != "frozen"
         or c.discriminator["negative_source"] != "pretrained"
-        or not c.discriminator["conditional"]
+        or c.discriminator["output"] != "raw_logit"
     ):
         raise ValueError("Only the shared frozen conditional pretrained-negative discriminator is supported")
     if c.classifier["feature_dim"] != 32 or c.discriminator["feature_dim"] != 36:
         raise ValueError("The shared representation has 32 DigitNet + 4 noise features")
-    if c.training["rollout_size"] != c.grpo["groups"] * c.grpo["group_size"]:
+    if c.training["rollout_size"] != c.training["groups"] * c.training["group_size"]:
         raise ValueError("GRPO rollout must contain complete single-condition groups")
-    if c.grpo["advantage_normalization"] not in ("group_std", "center"):
-        raise ValueError("Unknown advantage normalization")
     if c.discriminator["real_batch_size"] != c.discriminator["fake_batch_size"]:
         raise ValueError("Discriminator BCE needs balanced real/fake batches")
     if c.rewards["task_type"] != "log_probability":
@@ -139,13 +180,30 @@ def validate(c: Config) -> None:
     if len(c.experiments) != len(set(c.experiments)) or not c.experiments:
         raise ValueError("Choose unique experiment IDs")
     for name in [c.experiment, *c.experiments]:
-        experiment_spec(name)
+        if name not in c.specs:
+            raise ValueError(f"No resolved objective for {name}")
+        validate_spec(name, c.specs[name])
+        method = c.methods[name]
+        if method["name"] != c.specs[name]["optimizer"]:
+            raise ValueError("Objective and optimizer disagree")
+        if method["name"] != "sft" and method["training_times"] < 1:
+            raise ValueError("method.training_times must be positive")
+        if method["name"] == "grpo":
+            if method["advantage_normalization"] not in ("group_std", "center"):
+                raise ValueError("Unknown advantage normalization")
+            if method["ppo_epochs"] < 1 or not 0 < method["clip_ratio"] < 1:
+                raise ValueError("Invalid GRPO epochs or clip ratio")
+    if c.data["name"] != "mnist" or c.model["name"] != "conditional_ddpm":
+        raise ValueError("MNIST recipes require the conditional DDPM backbone")
+    devices = c.hardware["devices"]
+    if c.hardware["accelerator"] == "cuda" and (
+        not devices or len(set(devices)) != len(devices) or any(type(i) is not int or i < 0 for i in devices)
+    ):
+        raise ValueError("Choose distinct nonnegative CUDA device indices")
     positive = {
-        "training": ["iterations", "rollout_size"],
+        "training": ["iterations", "rollout_size", "groups", "group_size"],
         "classifier": ["epochs", "batch_size"],
         "sampler": ["steps"],
-        "grpo": ["groups", "group_size", "training_times", "ppo_epochs"],
-        "am": ["training_times"],
         "statistics": ["buffer_size", "refresh_every"],
         "evaluation": ["samples", "every", "reference_limit_per_class", "kid_subsets"],
         "checkpoint": ["every"],

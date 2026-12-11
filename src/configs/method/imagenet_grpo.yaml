@@ -1,0 +1,7 @@
+name: grpo
+training_times: 8
+reference_strength: 0.1
+group_size: 16  # The 64-image rollout contains four groups of 16.
+ppo_epochs: 2
+clip_ratio: 0.1
+advantage_normalization: group_std

@@ -1,4 +1,4 @@
-# Validation status
+# MNIST v0.2 validation record
 
 Validation is engineering verification on synthetic CPU fixtures, not a new MNIST
 scientific result. Actual counts/durations and environment are recorded in

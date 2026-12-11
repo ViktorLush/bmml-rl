@@ -123,7 +123,7 @@ def train_classifier(c, x, y, vx, vy, name, seed, folder, device):
     expected = signature(contract)
     final = folder / f"{name}_classifier.pt"
     seed_all(seed)
-    net = DigitNet(cfg["feature_dim"]).to(device)
+    net = DigitNet(feature_dim=cfg["feature_dim"]).to(device)
     if final.exists():
         state = load_checkpoint(final, device)
         if state["signature"] != expected:
@@ -134,6 +134,7 @@ def train_classifier(c, x, y, vx, vy, name, seed, folder, device):
         max_microbatch=min(c.hardware["max_microbatch"], cfg["batch_size"]),
         memory_fraction=c.hardware["memory_fraction"],
         learning_rate=cfg["learning_rate"],
+        weight_decay=cfg["weight_decay"],
     )
 
     def probe(n, opt):
@@ -282,7 +283,9 @@ def train_frozen_discriminator(
     cfg = c.discriminator
     reports = folder / "auxiliary_reports"
     seed_all(cfg["seed"])
-    net = ConditionalDiscriminator(cfg["feature_dim"], cfg["hidden_dim"]).to(device)
+    net = ConditionalDiscriminator(
+        feature_dim=cfg["feature_dim"], hidden_dim=cfg["hidden_dim"], num_classes=c.model["num_classes"]
+    ).to(device)
     path = folder / "frozen_discriminator.pt"
     expected = signature(
         {
@@ -379,14 +382,20 @@ def sampling_profile(c, base, sampler):
     if device.type == "cpu":
         return c.hardware["cpu_microbatch"], {"device": "cpu", "verified_cuda": False}
     records = []
-    with isolated_rng(662):
+    with isolated_rng(c.hardware["sampling_profile_seed"]):
         size = 4
         while size <= c.hardware["max_microbatch"]:
             try:
                 torch.cuda.reset_peak_memory_stats(device)
                 synchronize(device)
                 tick = time.perf_counter()
-                sampler.sample(base, base, size, size, labels=balanced_labels(size, device=device))
+                sampler.sample(
+                    base,
+                    base,
+                    size,
+                    size,
+                    labels=balanced_labels(size, classes=c.model["target_classes"], device=device),
+                )
                 synchronize(device)
                 elapsed = time.perf_counter() - tick
                 peak = torch.cuda.max_memory_allocated(device)
@@ -418,10 +427,9 @@ def sampling_profile(c, base, sampler):
 def verify_shared(c):
     root = Path(c.output) / "shared"
     manifest = json.loads((root / "manifest.json").read_text())
-    if manifest.get("implementation_sha256") != science_hash():
-        raise ValueError("Scientific implementation changed; use a fresh results directory")
-    if manifest["scientific_config"] != scientific_config(c):
-        raise ValueError("Shared scientific configuration changed")
+    from .provenance import verify_protocol
+
+    verify_protocol(c, manifest)
     for relative, expected in manifest["files"].items():
         if not (root / relative).is_file() or sha256(root / relative) != expected:
             raise ValueError(f"Shared artifact hash mismatch: {relative}")
@@ -450,14 +458,16 @@ class Shared:
 
     def reward(self, spec, c):
         reward = ConditionalReward(
-            self.features,
-            self.discriminator,
-            self.target_z,
-            self.target_y,
-            self.calibration,
-            RewardWeights(spec["task_weight"], spec["distribution_weight"], spec["distribution"]),
-            c.rewards["mmd_bandwidths"],
-            c.statistics["covariance_ridge"],
+            features=self.features,
+            discriminator=self.discriminator,
+            target_z=self.target_z,
+            target_labels=self.target_y,
+            calibration=self.calibration,
+            weights=RewardWeights(
+                task=spec["task_weight"], distribution=spec["distribution_weight"], kind=spec["distribution"]
+            ),
+            bandwidths=c.rewards["mmd_bandwidths"],
+            ridge=c.statistics["covariance_ridge"],
         )
         reward.refresh_features(self.base_statistics["features"], self.base_statistics["labels"])
         return reward
@@ -467,42 +477,47 @@ def load_shared(c, device):
     manifest = verify_shared(c)
     root = Path(c.output) / "shared"
     base, schedule = load_reference(root / "reference_model", device)
-    sampler = DDPMSampler(schedule, c.sampler["steps"], device, c.sampler["clip_x0"])
+    sampler = DDPMSampler(
+        config=schedule, steps=c.sampler["steps"], device=device, clip_x0=c.sampler["clip_x0"]
+    )
     normalization = load_checkpoint(root / "feature_normalization.pt", device)
-    maps = []
+    maps = {}
     for name in ("reward", "evaluation"):
-        net = DigitNet(c.classifier["feature_dim"]).to(device)
+        net = DigitNet(feature_dim=c.classifier["feature_dim"]).to(device)
         net.load_state_dict(load_checkpoint(root / f"{name}_classifier.pt", device)["model"])
-        maps.append(
-            freeze(
-                FeatureMap(net, center=normalization[f"{name}_center"], scale=normalization[f"{name}_scale"])
+        maps[name] = freeze(
+            FeatureMap(
+                encoder=net, center=normalization[f"{name}_center"], scale=normalization[f"{name}_scale"]
             )
         )
-    disc = ConditionalDiscriminator(c.discriminator["feature_dim"], c.discriminator["hidden_dim"]).to(device)
+    disc = ConditionalDiscriminator(
+        feature_dim=c.discriminator["feature_dim"],
+        hidden_dim=c.discriminator["hidden_dim"],
+        num_classes=c.model["num_classes"],
+    ).to(device)
     disc.load_state_dict(load_checkpoint(root / "frozen_discriminator.pt", device)["model"])
     freeze(disc)
     target = load_checkpoint(root / "target_features.pt", device)
     return Shared(
-        base,
-        sampler,
-        schedule,
-        *maps,
-        disc,
-        load_checkpoint(root / "training_data.pt", device),
-        target["features"],
-        target["labels"],
-        json.loads((root / "reward_calibration.json").read_text())["scales"],
-        load_checkpoint(root / "base_statistics.pt", device),
-        manifest,
-        int(json.loads((root / "sampling_profile.json").read_text())["microbatch"]),
+        base=base,
+        sampler=sampler,
+        schedule=schedule,
+        features=maps["reward"],
+        evaluator=maps["evaluation"],
+        discriminator=disc,
+        training_data=load_checkpoint(root / "training_data.pt", device),
+        target_z=target["features"],
+        target_y=target["labels"],
+        calibration=json.loads((root / "reward_calibration.json").read_text())["scales"],
+        base_statistics=load_checkpoint(root / "base_statistics.pt", device),
+        manifest=manifest,
+        microbatch=int(json.loads((root / "sampling_profile.json").read_text())["microbatch"]),
     )
 
 
 def prepare_experiment_suite(c: Config):
     validate(c)
     device = setup_device(c)
-    if not c.smoke and c.hardware["require_two_gpus"] and torch.cuda.device_count() < 2:
-        raise RuntimeError("Select Kaggle accelerator T4 × 2 before preparation")
     root = Path(c.output)
     shared = root / "shared"
     shared.mkdir(parents=True, exist_ok=True)
@@ -538,7 +553,9 @@ def _prepare(c, device):
     parts = make_splits(data, c.split_seed, c.data["validation_fraction"])
     persist_splits(c, data, parts)
     base, schedule = load_reference(c.model["pretrained_path"], device)
-    sampler = DDPMSampler(schedule, c.sampler["steps"], device, c.sampler["clip_x0"])
+    sampler = DDPMSampler(
+        config=schedule, steps=c.sampler["steps"], device=device, clip_x0=c.sampler["clip_x0"]
+    )
     inputs = {
         "dataset": sha256(c.data["path"]),
         "source_tree": tree_hash(c.model["pretrained_path"]),
@@ -583,9 +600,9 @@ def _prepare(c, device):
     atomic_json(pretrained_meta, root / "pretrained_manifest.json")
     atomic_json(sampler_manifest(sampler, inputs["source_model"], schedule), root / "sampler_manifest.json")
     atomic_json(environment(), root / "environment.json")
-    import yaml
+    from configs import dump_config
 
-    (root / "resolved_config.yaml").write_text(yaml.safe_dump(c.to_dict(), sort_keys=False))
+    (root / "resolved_config.yaml").write_text(dump_config(c.to_dict()))
     x, y = images(data, parts["train"], device), labels(data, parts["train"], device)
     vx, vy = images(data, parts["validation"], device), labels(data, parts["validation"], device)
     if c.classifier["artifacts"]:
@@ -609,8 +626,8 @@ def _prepare(c, device):
         },
         root / "classifier_manifest.json",
     )
-    features = FeatureMap(reward_net, x).to(device)
-    evaluator = FeatureMap(eval_net, x).to(device)
+    features = FeatureMap(encoder=reward_net, clean_x=x).to(device)
+    evaluator = FeatureMap(encoder=eval_net, clean_x=x).to(device)
     atomic_save(
         {
             f"{name}_{key}": getattr(net, key).cpu()
@@ -636,7 +653,7 @@ def _prepare(c, device):
 
     def cached(name, n, seed):
         path = root / f"{name}.pt"
-        condition = balanced_labels(n, device=device)
+        condition = balanced_labels(n, classes=c.model["target_classes"], device=device)
         if path.exists():
             value = load_checkpoint(path, device)
             if value["seed"] != seed or not torch.equal(value["labels"], condition):
@@ -648,8 +665,14 @@ def _prepare(c, device):
         atomic_save(value, path)
         return {k: v.to(device) if isinstance(v, torch.Tensor) else v for k, v in value.items()}
 
-    fake = cached("discriminator_fake_pool", c.discriminator["fake_pool_size"], 71003)
-    val_fake = cached("discriminator_validation_fake", c.discriminator["validation_fake_size"], 71004)
+    fake = cached(
+        "discriminator_fake_pool", c.discriminator["fake_pool_size"], c.discriminator["fake_pool_seed"]
+    )
+    val_fake = cached(
+        "discriminator_validation_fake",
+        c.discriminator["validation_fake_size"],
+        c.discriminator["validation_fake_seed"],
+    )
     discriminator = train_frozen_discriminator(
         c,
         features,
@@ -664,22 +687,22 @@ def _prepare(c, device):
         root,
         device,
     )
-    stats = cached("base_statistics_images", c.statistics["buffer_size"], 71001)
+    stats = cached("base_statistics_images", c.statistics["buffer_size"], c.statistics["base_seed"])
     stats_z = encode(features, stats["images"], microbatch)
     atomic_save(
-        {"features": stats_z.cpu(), "labels": stats["labels"].cpu(), "seed": 71001},
+        {"features": stats_z.cpu(), "labels": stats["labels"].cpu(), "seed": c.statistics["base_seed"]},
         root / "base_statistics.pt",
     )
-    calibration = cached("calibration_images", c.rewards["calibration_size"], 71002)
+    calibration = cached("calibration_images", c.rewards["calibration_size"], c.rewards["calibration_seed"])
     reward = ConditionalReward(
-        features,
-        discriminator,
-        encode(features, tx, 256),
-        ty,
-        {},
-        RewardWeights(1, 0, "none"),
-        c.rewards["mmd_bandwidths"],
-        c.statistics["covariance_ridge"],
+        features=features,
+        discriminator=discriminator,
+        target_z=encode(features, tx, microbatch),
+        target_labels=ty,
+        calibration={},
+        weights=RewardWeights(task=1, distribution=0, kind="none"),
+        bandwidths=c.rewards["mmd_bandwidths"],
+        ridge=c.statistics["covariance_ridge"],
     )
     reward.refresh_features(stats_z, stats["labels"])
     scales = {}
@@ -695,8 +718,8 @@ def _prepare(c, device):
     atomic_json(
         {
             "scales": scales,
-            "sample_seed": 71002,
-            "statistics_seed": 71001,
+            "sample_seed": c.rewards["calibration_seed"],
+            "statistics_seed": c.statistics["base_seed"],
             "sample_count": len(calibration["images"]),
             "floor": c.rewards["calibration_floor"],
             "fixed_before_rl": True,
@@ -721,7 +744,6 @@ def _prepare(c, device):
         )
     # Noise threshold uses only internal train validation, never official test.
     clean_noise = noise_features(vx)
-    parts["validation"]
     corrupt_ids = np.flatnonzero(data["is_corrupted"] & ~data["source_is_test"])
     # No clean originals of these noisy sources enter training or normalization.
     observed_noise = noise_features(

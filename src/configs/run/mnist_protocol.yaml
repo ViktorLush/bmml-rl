@@ -1,0 +1,5 @@
+defaults:
+  - mnist_suite
+  - _self_
+output: results
+smoke: False

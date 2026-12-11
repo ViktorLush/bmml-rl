@@ -7,11 +7,17 @@ from mnist_ft.utils import freeze, model_hash
 
 
 @pytest.fixture
-def reward_fixture():
+def reward_fixture(smoke_config):
     torch.manual_seed(0)
     training = torch.rand(50, 1, 28, 28) * 1.5 - 0.75
-    features = FeatureMap(DigitNet(), training)
-    disc = freeze(ConditionalDiscriminator())
+    features = FeatureMap(DigitNet(feature_dim=smoke_config.classifier["feature_dim"]), training)
+    disc = freeze(
+        ConditionalDiscriminator(
+            feature_dim=smoke_config.discriminator["feature_dim"],
+            hidden_dim=smoke_config.discriminator["hidden_dim"],
+            num_classes=smoke_config.model["num_classes"],
+        )
+    )
     with torch.no_grad():
         target = features(training)
     labels = torch.arange(50) % 5 + 5
@@ -22,8 +28,10 @@ def reward_fixture():
         labels,
         {"class": 2.0, "disc": 3.0, "mmd": 0.5, "gkl": 4.0},
         RewardWeights(1, 0.1, "mmd"),
+        bandwidths=smoke_config.rewards["mmd_bandwidths"],
+        ridge=smoke_config.statistics["covariance_ridge"],
     )
-    reward.refresh(training.flip(0), labels)
+    reward.refresh(training.flip(0), labels, iteration=0, microbatch=smoke_config.hardware["cpu_microbatch"])
     return reward, training, labels
 
 

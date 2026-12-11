@@ -1,5 +1,0 @@
-id: grpo_gkl
-optimizer: grpo
-distribution: gkl
-task_weight: 0
-distribution_weight: 1

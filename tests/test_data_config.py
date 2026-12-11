@@ -1,13 +1,13 @@
 import numpy as np
 import pytest
-from mnist_ft.config import load_config, experiment_spec
+from mnist_ft.config import load_config
 from mnist_ft.data import load_data, make_splits, validate_dataset
 
 
 def test_permission_boundary_and_splits(config):
     data = load_data(config.data["path"])
     validate_dataset(config, data)
-    parts = make_splits(data)
+    parts = make_splits(data, config.split_seed, config.data["validation_fraction"])
     allowed = ~data["is_corrupted"] & ~data["source_is_test"]
     for key in ("train", "validation", "target_train", "target_validation"):
         assert allowed[parts[key]].all()
@@ -16,17 +16,18 @@ def test_permission_boundary_and_splits(config):
     assert set(data["labels"][parts["train"]]) == set(range(10))
     assert set(data["labels"][parts["target_train"]]) == set(range(5, 10))
     assert not np.intersect1d(parts["train"], parts["validation"]).size
-    for key, value in make_splits(data).items():
+    for key, value in make_splits(data, config.split_seed, config.data["validation_fraction"]).items():
         assert np.array_equal(value, parts[key])
 
 
 def test_strict_configuration_and_registry():
-    c = load_config()
+    recipe = "train_midtrain_mnist_grpo_class"
+    c = load_config(recipe, all_experiments=True)
     assert c.seed == 0 and c.split_seed == 2026
     assert c.training["iterations"] == 500 and c.sampler["steps"] == 100
-    assert c.grpo["ppo_epochs"] == 2 and c.statistics["buffer_size"] == 512
+    assert c.methods["grpo_class"]["ppo_epochs"] == 2 and c.statistics["buffer_size"] == 512
     for override in (
-        "seed=42",
+        "run.seed=42",
         "training.typo=1",
         "hardware.accelerator=mps",
         "sampler.terminal_decoder=policy",
@@ -35,11 +36,39 @@ def test_strict_configuration_and_registry():
         "training.precision=fp16",
     ):
         with pytest.raises(ValueError):
-            load_config([], [override])
+            load_config(recipe, [override])
     for name in c.experiments:
-        assert experiment_spec(name)["id"] == name
+        assert c.specs[name]["id"] == name
     with pytest.raises(ValueError):
-        experiment_spec("../secret")
-    d = experiment_spec("grpo_disc")
+        c.for_experiment("../secret")
+    d = c.specs["grpo_disc"]
     assert d["task_weight"] == 0 and d["distribution_weight"] == 1
-    assert experiment_spec("grpo_class_disc_003")["distribution_weight"] == 0.03
+    assert c.specs["grpo_class_disc_003"]["distribution_weight"] == 0.03
+
+
+def test_saved_v02_protocol_remains_compatible():
+    from copy import deepcopy
+    from pathlib import Path
+    import json
+
+    from mnist_ft.cli import _snapshot
+    from mnist_ft.provenance import verify_protocol
+
+    root = Path(__file__).resolve().parents[1]
+    examples = json.loads((root / "reports/configuration_examples.json").read_text())["examples"]
+    for entry in examples.values():
+        values = deepcopy(entry["resolved_config"])
+        config = _snapshot(deepcopy(values))
+        # The exact fields hashed by v0.2, including both optimizer sections.
+        for key in ("output", "experiments", "experiment", "runner", "plotting"):
+            del values[key]
+        del values["data"]["path"], values["model"]["pretrained_path"], values["classifier"]["artifacts"]
+        values["hardware"] = {"precision": values["training"]["precision"]}
+        manifest = {
+            "implementation_sha256": "d034f97e70b9305df2721bab296f01a34e8ecb7aa209c97d8be629c29da16329",
+            "scientific_config": values,
+        }
+        verify_protocol(config, manifest)
+        config.methods[config.experiment]["training_times"] += 1
+        with pytest.raises(ValueError, match="optimizer configuration"):
+            verify_protocol(config, manifest)

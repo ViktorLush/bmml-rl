@@ -19,18 +19,15 @@ from mnist_ft.evaluation import evaluate_experiments
 from mnist_ft.reporting import generate_report, display_results
 from mnist_ft.artifacts import export_artifacts
 """
-CONFIG = """REPO_PATH = "/kaggle/working/bmml-rl"
+CONFIG = """RECIPE = "train_midtrain_mnist_grpo_class"
 DATASET_PATH = "/kaggle/input/your-mnist-dataset/mnist_train_test_p0.80_sigma0.35_seed42.npz"
 PRETRAINED_PATH = "/kaggle/input/your-conditional-ddpm/pipeline"
 OUTPUT_DIR = "/kaggle/working/results"
-EXPERIMENTS = [
-    "grpo_class", "grpo_disc", "grpo_class_disc_003", "grpo_class_disc_010",
-    "am_class", "am_disc", "am_mmd",
-]
+EXPERIMENTS = None  # Use run.experiments from the recipe, or supply a list of IDs.
 RESUME = True
 CLASSIFIER_ARTIFACTS = None  # optional canonical shared folder with classifier_manifest.json
 
-config = make_config(REPO_PATH, DATASET_PATH, PRETRAINED_PATH, OUTPUT_DIR,
+config = make_config(RECIPE, DATASET_PATH, PRETRAINED_PATH, OUTPUT_DIR,
                      EXPERIMENTS, RESUME, CLASSIFIER_ARTIFACTS)
 """
 cells = [

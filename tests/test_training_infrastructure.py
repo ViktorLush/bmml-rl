@@ -111,8 +111,6 @@ def test_parallel_assignment_and_process_isolation(config):
 
 
 def test_required_matrix_and_additional_objectives_smoke(prepared):
-    from mnist_ft.config import experiment_spec
-
     c = prepared
     names = [
         "grpo_class",
@@ -133,7 +131,7 @@ def test_required_matrix_and_additional_objectives_smoke(prepared):
     shared_hashes = verify_shared(c)["files"].copy()
     for name in names:
         result = run(c.for_experiment(name), torch.device("cpu"))
-        expected = c.training["iterations"] * (2 if experiment_spec(name)["optimizer"] == "grpo" else 1)
+        expected = c.training["iterations"] * (2 if c.specs[name]["optimizer"] == "grpo" else 1)
         assert result["status"] == "complete" and result["optimizer_updates"] == expected
         assert (Path(c.output) / "runs" / name / "final_model/sampler_manifest.json").exists()
     assert verify_shared(c)["files"] == shared_hashes

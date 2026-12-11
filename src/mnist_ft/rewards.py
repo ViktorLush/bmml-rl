@@ -35,8 +35,8 @@ class ConditionalReward:
         target_labels,
         calibration,
         weights,
-        bandwidths=(0.5, 1.0, 2.0),
-        ridge=0.05,
+        bandwidths,
+        ridge,
     ):
         self.features, self.discriminator = features, discriminator
         self.weights, self.calibration = weights, dict(calibration)
@@ -50,7 +50,7 @@ class ConditionalReward:
         self.refreshed_at = None
 
     @torch.no_grad()
-    def refresh(self, images, labels, iteration=0, microbatch=256):
+    def refresh(self, images, labels, iteration, microbatch):
         z = torch.cat([self.features(images[p]) for p in chunks(len(images), microbatch)])
         self.refresh_features(z, labels, iteration)
 

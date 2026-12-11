@@ -1,245 +1,95 @@
-# Conditional MNIST distributional RL: GRPO and lean Adjoint Matching
+# Distributional RL для диффузионных моделей
 
-One canonical research pipeline for comparing optimizers and class-conditional
-rewards with the same pretrained DDPM, data permissions, classifiers, feature maps,
-frozen discriminator, sampler and evaluation. Scientific basis:
-[`b1fcb0b`](https://github.com/ViktorLush/bmml-rl/commit/b1fcb0bfb685a65ece66840046bafdfb374c1c80).
-The earlier implementations are provenance-only under [archive](archive/README.md).
+Дообучение генератора с помощью GRPO или lean Adjoint Matching (AM). В обоих методах можно оптимизировать распределительную награду самостоятельно или добавить её к классовой награде с весом λ. Каждый эксперимент сравнивает дообученную модель с исходной при одинаковых условиях генерации.
 
-**No new scientific training results are committed.** Local verification uses tiny
-synthetic fixtures; CUDA/Kaggle performance has not been measured in this environment.
-Historical notebook outputs remain separately marked in [reports/historical](reports/historical).
+| Задача | Генератор | Распределение, к которому приближаем генерации | Признаки и оценка |
+|---|---|---|---|
+| MNIST, цифры 5–9 | Условный DDPM из Diffusers | Неповреждённые изображения запрошенной цифры из обучающей части наблюдаемой смеси | DigitNet и четыре признака шума. Сравнение на официальном тесте |
+| ImageNet64, Wallaby | Условный U-ViT-M/4, класс 104 | Обработанные RGB-изображения валлаби 64×64. Из 1300 train фиксированные 1000 идут в обучение, 300 отложены | DINOv2 ViT-B/14, EVA-02 Base для классовой награды, EVA-02 Large для оценки на отложенной части |
 
-## Main experimental matrix
+В GRPO значение награды задаёт преимущество генерации относительно остальных в группе. В AM используется градиент той же цели по конечному изображению. В рецептах `*_mmd` единственной наградой служит первая вариация MMD. В `*_class_mmd` к классовой награде добавляется калиброванная MMD-компонента. Коэффициент `objective.distribution_weight` управляет её вкладом, а `reference_strength` задаёт отдельную привязку политики к исходному генератору. Доступны также замороженный дискриминатор (`disc`), гауссова KL в признаках (`gkl`) и контроль SFT. [Формулы и протокол MNIST](docs/EXPERIMENT_PROTOCOL.md)
 
-| ID | Optimizer | Calibrated objective |
-|---|---|---|
-| pretrained | none | common sampler, no updates |
-| grpo_class | GRPO | classifier |
-| grpo_disc | GRPO | frozen conditional D |
-| grpo_class_disc_003 | GRPO | classifier + .03 D |
-| grpo_class_disc_010 | GRPO | classifier + .1 D |
-| am_class | lean AM | classifier |
-| am_disc | lean AM | frozen conditional D |
-| am_mmd | lean AM | conditional MMD |
+## Установка и выбор рецепта
 
-Optional explicit configurations support `sft`, `grpo_mmd`, `grpo_gkl`, `am_gkl`,
-`grpo_class_mmd`, `am_class_mmd`, `am_class_disc`, and classifier+Gaussian KL for
-both optimizers. They are **not** included automatically. All IDs are YAML entries
-under [configs/experiments](configs/experiments); no separate training loops exist.
-Resolved GRPO-C+D and AM-MMD examples, with placeholder Kaggle paths:
-[reports/configuration_examples.json](reports/configuration_examples.json).
-
-Defaults: seed **0**, split seed 2026, targets **5–9**, 500 iterations, rollout 64,
-100 linspace DDPM steps, float32, frozen source terminal decoder, reference strength
-.1, lr 1e-5, wd 0, clip norm 1. GRPO uses 4 single-condition groups ×16, 8 training
-times, 2 PPO epochs, ratio clip .1: **2 optimizer updates/iteration**. AM propagates
-all lean adjoints, trains on 8 times and performs **1 update/iteration**. Evaluation:
-512 images every 20 iterations; checkpoint every 5.
-
-Full protocol, equations, comparability and compute definitions:
-[docs/EXPERIMENT_PROTOCOL.md](docs/EXPERIMENT_PROTOCOL.md).
-
-## Kaggle: Run All
-
-1. Select **GPU T4 × 2**. Enable Internet for the initial clone/dependency installation.
-2. Attach the prepared MNIST NPZ and **conditional** Diffusers checkpoint as Kaggle Inputs.
-   No dataset generation or DDPM pretraining occurs in the suite.
-3. Open [notebooks/run_experiments.ipynb](notebooks/run_experiments.ipynb).
-4. In its configuration cell set only repository/data/checkpoint/output paths,
-   selected experiment IDs and `RESUME`. Optionally provide a canonical classifier
-   artifacts folder. Other scientific settings come from YAML.
-5. Run All: one-time preparation → two independent workers → common evaluation →
-   tables/figures/report → full and compact archives.
-
-Expected input layout:
-
-```text
-mnist.npz
-  clean, observed                  uint8 [70000,28,28]
-  labels                           integer [70000], values 0–9
-  is_corrupted, source_is_test      binary [70000]
-  metadata_json                    corruption_fraction=.8, corruption_sigma=.35
-conditional_pipeline/
-  unet/config.json
-  unet/diffusion_pytorch_model.safetensors
-  scheduler/scheduler_config.json
-```
-
-`PRETRAINED_PATH` points to `conditional_pipeline`, not its parent or weight file.
-Ten real class embeddings are required; unconditional checkpoints are rejected
-without adding random embeddings. Supplied source metadata/checksums are checked
-when present. Pretraining exposure is saved as known train-only/train+test or
-unknown; union-trained sources retain the official-test pretraining limitation.
-
-Auxiliary fitting uses **only** `~is_corrupted & ~source_is_test`, with an internal
-stratified validation split. Both DigitNets train on the same allowed clean train
-sources, with different fixed initializations (101/307); D uses seed 119. Test is
-not used for auxiliary fitting, normalization, reward/kernel calibration or best-
-checkpoint selection. Original clean versions of corrupted train sources are not
-silently used. Classifiers remain clean-only; their noise-domain shift is reported.
-
-`CLASSIFIER_ARTIFACTS`, if provided, must be a canonical `shared` folder containing
-`classifier_manifest.json`, `reward_classifier.pt`, `evaluation_classifier.pt`.
-Their dataset/split hashes and training signatures must match. Unverifiable old
-classifiers trained on different sources are refused. Otherwise both classifiers
-are trained once, before any worker starts. The frozen projection D is also trained
-once against pretrained negatives and shared across all runs/lambdas.
-
-## Installation and CLI
+На сервере проекта клонируйте репозиторий и установите зависимости. Поддерживаются Python 3.11–3.13 и CUDA. Просмотр конфигурации обходится без загрузки моделей.
 
 ```bash
 git clone https://github.com/ViktorLush/bmml-rl.git
 cd bmml-rl
 uv sync --frozen --extra dev --python 3.11
-uv run mnist-ft --help
+uv run python train.py --list
+uv run python train.py -cn train_midtrain_mnist_am_mmd --print-config
 ```
 
-The package supports Python 3.11–3.13; `uv.lock` pins dependencies. Kaggle setup
-uses an editable install with pinned direct dependencies. Only CUDA is a scientific
-training target. CPU is restricted to the explicitly marked synthetic smoke profile;
-there is no MPS branch or multi-seed sweep.
+| Пример рецепта | Эксперимент |
+|---|---|
+| `train_midtrain_mnist_am_mmd` | AM с условной MMD |
+| `train_midtrain_mnist_grpo_class_disc_003` | GRPO с классовой наградой и дискриминатором, λ = 0.03 |
+| `train_midtrain_imagenet_grpo_mmd` | GRPO с MMD в единичных признаках DINOv2 |
+| `train_midtrain_imagenet_am_class_mmd` | AM с классовой наградой EVA-02 и MMD, λ = 0.5 |
 
-Create `inputs.yaml` with actual paths, outside the immutable shared artifacts:
+## MNIST
 
-```yaml
-data:
-  path: /kaggle/input/my-mnist/mnist.npz
-model:
-  pretrained_path: /kaggle/input/my-conditional-model/pipeline
-  pretraining_exposure: unknown   # train_test if known; never assume independence
-output: /kaggle/working/results
-```
+Нужны подготовленный `mnist.npz` и каталог условного DDPM с `unet/` и `scheduler/`. Укажите их фактические пути. `train.py` подготовит общие классификаторы и статистики, затем запустит выбранное дообучение. `inference.py` использует сохранённые артефакты и тот же рецепт.
 
 ```bash
-# Prepare once and evaluate the pretrained model:
-uv run mnist-ft prepare --config configs/common.yaml --config configs/kaggle.yaml --config inputs.yaml --all
-# One selected experiment:
-uv run mnist-ft train --config inputs.yaml --config configs/experiments/am_mmd.yaml --resume
-# The seven default experiments on two CUDA workers:
-uv run mnist-ft train --config inputs.yaml --all --resume
-# Evaluation-only, without training or rebuilding shared artifacts:
-uv run mnist-ft evaluate --config inputs.yaml --all
-# Optional full evaluation of every saved snapshot:
-uv run mnist-ft evaluate --config inputs.yaml --all --extended
-# Regenerate figures/report from numeric artifacts:
-uv run mnist-ft report --config inputs.yaml --all
-uv run mnist-ft export --config inputs.yaml --all
-uv run mnist-ft export --config inputs.yaml --all --compact
+uv run python train.py -cn train_midtrain_mnist_am_mmd \
+  data.path=/datasets/mnist.npz backbone.pretrained_path=/models/mnist/pipeline \
+  'hardware.devices=[0]' run.output=results/mnist
+
+uv run python inference.py -cn train_midtrain_mnist_am_mmd \
+  data.path=/datasets/mnist.npz backbone.pretrained_path=/models/mnist/pipeline \
+  'hardware.devices=[0]' run.output=results/mnist
 ```
 
-For a custom subset use the Python `make_config(..., experiments=[...])` API used
-in the notebook. The CLI without `--all` runs only `--experiment` or the experiment
-selected by its overlay. Selection/order does not change shared preparation or RNG.
+Для параллельной серии на двух GPU предусмотрен `mnist-ft` с этапами `prepare`, `train`, `evaluate`, `report` и `export`. Порядок семи экспериментов задаёт `run.experiments`. Kaggle-ноутбук запускает всю серию, строит графики и экспортирует результаты. Известный исходный DDPM при предобучении видел train и test. [Kaggle-ноутбук](notebooks/run_experiments.ipynb) · [Формат NPZ, чекпойнты и артефакты](docs/MNIST.md)
 
-## Resume and process isolation
+## ImageNet64
 
-Two queue coordinators launch **separate Python processes**, each with one assigned
-`CUDA_VISIBLE_DEVICES`. One GPU runs one experiment at a time; no DDP. Global GPU
-locks, suite locks and run locks prevent concurrent conflicting launches. Shared
-artifacts are prepared under one lock and then checksum-verified, read-only inputs.
-
-`RESUME=True` restores the latest committed iteration, optimizer, RNG, calibration,
-current per-class statistics buffers, counters and histories. A partial iteration
-is replayed. Logs beyond the committed state are reconciled; stale later evaluation
-artifacts are retained under recovery before replay. Completed signed runs are
-skipped. A different reward, lambda, source, classifier or scientific configuration
-requires a fresh output directory. Moving the whole results folder is supported;
-input locations do not enter scientific hashes.
-
-`final_model` exports UNet weights and the sampler/reference manifest. Use
-`mnist_ft.diffusion.infer_export(final_model, reference_path, labels, seed, ...)`.
-A standard `DDPMPipeline` inference call would change the terminal decoder protocol
-and must not be used for these exports.
-
-## Outputs, evaluation and figures
-
-```text
-results/
-  shared/       splits, input/source manifests, source copy, two classifiers,
-                frozen D, feature normalization, calibration, target/statistics
-                features, official-test references, auxiliary reports, environment
-  pretrained/   metrics, per-class results, sample arrays, predictions, figures
-  runs/<id>/    config, manifest, status, logs, checkpoints, samples index,
-                evaluation/iteration_NNNNN, figures, final_model
-  comparison/   final/checkpoint/per-class metrics, matched-task/compute CSVs,
-                scientific_report.json, report.md, figures and PCA coordinates
-  artifact_manifest.json
-```
-
-Metrics include both conditional accuracies/probabilities/log probabilities,
-confusion/disagreement, MNIST feature FD, conditional macro FD/MMD²/Gaussian moment
-KL, pixel MMD², KID/PRDC, within-condition diversity/variance, duplicates and
-train-calibrated noise proxies. Generated groups use **requested** conditions,
-never only successful predictions. Normalization uses allowed train data; kernels
-are fixed. Feature FD is **not Inception FID**. With 512 samples there are only
-102–103 generated images per class; finite-sample metrics are descriptive.
-
-Every evaluation saves full float32 image arrays, requested/predicted labels,
-features, rewards, nearest within-condition official-test images and RNG manifest.
-Paired displays use the same initial/transition randomness and no cherry-picking.
-Figures cover auxiliary models, reward/optimizer/reference-KL curves, distribution,
-diversity/noise evolution, per-class heatmaps, confusion, a shared **train-fitted**
-PCA, paired grids, trade-offs, lambda comparison and measured compute costs.
-They regenerate from CSV/NPY without training or sampler calls and export 300-dpi
-PNG plus PDF/SVG. Missing checkpoints are not interpolated into invented results.
-
-CSV/JSONL/text logs are written every iteration. Compute counters define physical
-UNet calls, image/time evaluations, training backward/VJP calls, real optimizer
-updates and measured times; shared auxiliary preparation is separate. ETA uses
-observed iteration, refresh and evaluation durations. Frozen D has no fictitious
-RL training loss. Reports state its target/pretrained feature-ratio interpretation,
-calibration/path-KL limitations and the single-seed scope without automatic winners.
-
-Full export: `mnist_distributional_rl_complete.zip`, including resume states.
-Compact: `mnist_distributional_rl_scientific.zip`, without optimizer/checkpoint and
-recovery files, retaining final models, metrics, samples, logs and figures. Both
-include a SHA256 index; `mnist_ft.artifacts.verify_archive(path)` checks it. Raw NPZ
-is not bundled. Generated results and weights are ignored by Git.
-
-For plot regeneration after moving an archive without original Kaggle Inputs,
-reuse its resolved configuration and override `data.path=null` and
-`model.pretrained_path=null`; verified shared copies contain the necessary numeric
-artifacts and reference weights. No official-test fitting is performed during plotting.
-
-## Validation and limitations
-
-```bash
-uv run ruff check src tests scripts
-uv run ruff format --check src tests scripts
-uv run pytest -q
-```
-
-Tests use small synthetic fixtures. They cover clean-source permissions, requested
-conditions, matching D batches, fixed calibration, first variations/input gradients,
-source numerical parity, frozen terminal decoding, microbatch invariance, algorithm
-update counts, GRPO/AM resume, failed-run recovery, completed skipping, isolation,
-metric/ZIP export, plot-only regeneration and the six-cell notebook. See
-[docs/VALIDATION.md](docs/VALIDATION.md) and [reports/validation.json](reports/validation.json).
-CUDA/T4 execution, cross-GPU bitwise identity and full scientific runs are not
-claimed from CPU tests. A union-trained or undocumented source limits pretraining
-independence. Frozen feature ratios and discrete AM/path-KL regularization do not
-establish exact image-space reverse-KL minimization. Equal iterations do not imply
-equal updates or compute.
-
-Architecture and audit: [docs/SOURCE_AUDIT.md](docs/SOURCE_AUDIT.md).
-Changes and comparability decisions: [docs/CHANGELOG.md](docs/CHANGELOG.md).
-
-## Скачать датасет Wallaby и генератор U-ViT для ImageNet64
-
-These separately maintained ImageNet64 utilities are outside the MNIST protocol.
-
-В архиве собран весь размеченный класс **Wallaby** из ImageNet-1k (ID `104`, WNID `n01877812`). Все 1 300 обучающих и 50 валидационных изображений уже подготовлены для U-ViT и сохранены как RGB-массивы `uint8` размером 3×64×64. Архив занимает 16,3 МиБ.
-
-В экспериментах с Wallaby исходной моделью служит предобученный U-ViT-M/4 для 1 000 классов ImageNet. Чекпойнт `imagenet64_uvit_mid.pth` весит 499,6 МиБ. [Веса авторов модели](https://drive.google.com/file/d/1igVgRY7-A0ZV3XqdNcMGOnIGOxKr9azv/view)
-
-Выполните обе команды из корня репозитория.
+Данные и веса U-ViT доступны по опубликованным ссылкам. Выполните команды из корня репозитория. Датасет содержит 1300 train и 50 официальных val. Обучение и оценка рецептов используют именованное разбиение 1000/300 внутри train. Веса U-ViT получены на ImageNet, включая исходную обучающую выборку. [Подготовка Wallaby](scripts/wallaby/README.md)
 
 ```bash
 bash scripts/wallaby/download_dataset.sh 'https://disk.360.yandex.ru/d/tY1PhWLMMdQhEw' data/wallaby
 bash scripts/download_uvit.sh 'https://disk.360.yandex.ru/d/knwHzZKayJulxQ'
+git clone https://github.com/facebookresearch/dinov2.git assets/dinov2
+git -C assets/dinov2 checkout 7764ea0f912e53c92e82eb78a2a1631e92725fc8
+curl -fL https://dl.fbaipublicfiles.com/dinov2/dinov2_vitb14/dinov2_vitb14_pretrain.pth \
+  -o assets/dinov2_vitb14_pretrain.pth
 ```
 
-Скрипт датасета скачает архив и распакует его в новый каталог `data/wallaby`. Путь для загрузчика модели — `data/wallaby/data/canonical_real`. [Подготовка набора и пример чтения](scripts/wallaby/README.md)
+Классификаторы EVA-02 загружаются через `timm` при первом запуске. Для дискриминаторной награды используется голова из `checkpoints/discriminator_dino_r1_step_1000.pt`. Если данные и веса уже на сервере, задайте `data.path`, `backbone.checkpoint`, `features.dinov2_repo` и `features.dinov2_weights` в командной строке. [Исходный U-ViT](https://github.com/baofff/U-ViT/tree/ce551708dc9cde9818d2af7d84dfadfeb7bd9034) · [Веса генератора](https://drive.google.com/file/d/1igVgRY7-A0ZV3XqdNcMGOnIGOxKr9azv/view) · [DINOv2](https://github.com/facebookresearch/dinov2)
 
-Скрипт генератора сохранит `state_dict` в `assets/imagenet64_uvit_mid.pth`. Для генерации валлаби на сервере используйте условие класса `104`. [Архитектура U-ViT из эксперимента](https://github.com/baofff/U-ViT/blob/ce551708dc9cde9818d2af7d84dfadfeb7bd9034/libs/uvit.py)
+```bash
+uv run python train.py -cn train_midtrain_imagenet_am_class_mmd
+uv run python inference.py -cn train_midtrain_imagenet_am_class_mmd
+```
+
+У этого рецепта метрики исходной и дообученной моделей лежат в `results/imagenet/am_class_mmd/am_class_mmd_seed0/summary.json`. Повторная оценка сохраняет обе выборки в `results/imagenet/am_class_mmd/evaluation/am_class_mmd_seed0/`.
+
+## Метрики сохранённых генераций
+
+`calc_metrics.py` возвращает JSON. Для MNIST передайте каталог `samples` и корень с проверенными признаками эталонной выборки. Для Wallaby передайте экспортированный тензор изображений в диапазоне [−1, 1]. Команда извлечёт признаки DINOv2, применит оценочный классификатор и сравнит результат с отложенной частью, без запуска диффузионного сэмплера.
+
+```bash
+uv run python calc_metrics.py -cn train_midtrain_mnist_am_mmd \
+  --samples results/mnist/pretrained/samples run.output=results/mnist 'hardware.devices=[0]'
+
+uv run python calc_metrics.py -cn train_midtrain_imagenet_am_class_mmd \
+  --samples results/imagenet/am_class_mmd/am_class_mmd_seed0/eval_00500_samples.pt
+```
+
+## Как устроены конфиги
+
+Корневой YAML содержит только `defaults:`. Он выбирает компоненты датасета, backbone, метода и цели. Общие дочерние файлы задают параметры, которые должны меняться вместе. Для независимого набора значений создайте отдельный дочерний YAML и выберите его в рецепте. Для флагов используйте `True` и `False`. Каждый поддерживаемый вариант должен иметь запускаемый entry-конфиг. Если величины связаны по замыслу, запишите обе и укажите связь в комментарии. Для вычисляемых значений доступна арифметика OmegaConf, например `${arithmetic:'(12 + 4) // 2'}`. [Рецепты](src/configs) · [Пример выбора компонентов](src/configs/train_midtrain_imagenet_am_class_mmd.yaml)
+
+| Каталог | Содержимое |
+|---|---|
+| `src/configs/` | Hydra-рецепты и параметры компонентов |
+| `src/distributional_rl/` | Общие переходы DDPM, GRPO, lean AM, SFT и команды запуска |
+| `src/mnist_ft/` | Условный DDPM, сетка времени, выборки по запрошенной цифре, награды и оценка MNIST |
+| `src/imagenet_ft/` | Загрузчик Wallaby, U-ViT, сетка VP, замороженные сети, награды и оценка ImageNet64 |
+| `scripts/`, `notebooks/` | Подготовка данных, скачивание весов и запуск экспериментов |
+| `tests/` | Сборка конфигов, численные проверки, восстановление и экспорт |
+| `archive/`, `reports/historical/` | Исходные реализации и результаты прежних протоколов |
+
+Для проверки на сервере выполните `uv run pytest -q`. Статические проверки запускаются командой `uv run ruff check src tests scripts train.py inference.py calc_metrics.py`.

@@ -1,0 +1,6 @@
+eval_size: 512
+eval_every: 20
+eval_seed: 81023
+mmd_reference_limit: 512
+mmd_reference_seed: 20261204
+nearest_distance_microbatch: 128

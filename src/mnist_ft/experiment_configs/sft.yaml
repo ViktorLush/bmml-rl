@@ -1,5 +1,0 @@
-id: sft
-optimizer: sft
-distribution: none
-task_weight: 0
-distribution_weight: 0

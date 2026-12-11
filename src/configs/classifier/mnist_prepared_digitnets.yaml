@@ -1,0 +1,5 @@
+# Read the pair written by the ordinary MNIST preparation stage.
+defaults:
+  - mnist_digitnet_training
+  - _self_
+artifacts: results/shared

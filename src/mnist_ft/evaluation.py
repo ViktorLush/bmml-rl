@@ -45,7 +45,7 @@ def common_metrics(c, z, condition, images, reference):
     ridge = c.statistics["covariance_ridge"]
     bandwidths = c.rewards["mmd_bandwidths"]
     # The same approximately balanced reference sample for all generated sets.
-    rng = np.random.default_rng(20261204)
+    rng = np.random.default_rng(c.evaluation["reference_seed"])
     reference_ids = []
     for cl in range(5, 10):
         pool = torch.where(target_y == cl)[0].cpu().numpy()
@@ -60,14 +60,25 @@ def common_metrics(c, z, condition, images, reference):
         "pixel_mmd2": as_float(mmd_squared(images.flatten(1), target_images[ids].flatten(1), bandwidths)),
         "mmd_generated_count": len(z),
         "mmd_reference_count": len(target_subset),
-        "mmd_reference_seed": 20261204,
+        "mmd_reference_seed": c.evaluation["reference_seed"],
         "feature_space": "independent DigitNet32 + four noise features, train-standardized",
         "mmd_estimator": "unbiased U-statistic; equal-weight AM RBF mixture; squared distances / dimension",
         "mmd_bandwidths": bandwidths,
     }
-    precision, recall, coverage = manifold_metrics(target_subset.cpu(), z.cpu(), k=c.evaluation["manifold_k"])
+    precision, recall, coverage = manifold_metrics(
+        target_subset.cpu(),
+        z.cpu(),
+        k=c.evaluation["manifold_k"],
+        max_points=c.evaluation["manifold_max_points"],
+    )
     result.update(feature_precision=precision, feature_recall=recall, feature_coverage=coverage)
-    kid, kid_se = kid_polynomial(z.cpu(), target_subset.cpu(), subsets=c.evaluation["kid_subsets"])
+    kid, kid_se = kid_polynomial(
+        z.cpu(),
+        target_subset.cpu(),
+        subsets=c.evaluation["kid_subsets"],
+        subset_size=c.evaluation["kid_subset_size"],
+        seed_stream=c.evaluation["kid_seed_stream"],
+    )
     result.update(kid=kid, kid_subset_standard_error=kid_se)
     result.update(duplicate_metrics(z.cpu(), (images.cpu() + 1) / 2, target.cpu()))
     rows = []
@@ -123,7 +134,7 @@ def evaluate_model(c, shared, net, folder, iteration=0, updates=0, reward=None, 
         "shared": signature(shared.manifest),
         "model": model_hash(net),
         "sampler": sha256(Path(c.output) / "shared/sampler_manifest.json"),
-        "evaluation": c.evaluation,
+        "evaluation": shared.manifest["scientific_config"]["evaluation"],
         "iteration": iteration,
         "updates": updates,
     }
@@ -140,7 +151,7 @@ def evaluate_model(c, shared, net, folder, iteration=0, updates=0, reward=None, 
     synchronize(shared.sampler.device)
     began = time.perf_counter()
     device = shared.sampler.device
-    requested = balanced_labels(c.evaluation["samples"], device=device)
+    requested = balanced_labels(c.evaluation["samples"], classes=c.model["target_classes"], device=device)
     with isolated_rng(c.evaluation["seed"]):
         generated = shared.sampler.sample(
             net, shared.base, len(requested), shared.microbatch, labels=requested
@@ -318,7 +329,7 @@ def evaluate_pretrained(c, device=None):
     if not real_path.exists():
         refs = load_checkpoint(Path(c.output) / "shared/reference_features.pt", shared.sampler.device)
         target_y = refs["labels"]
-        rng = np.random.default_rng(20261205)
+        rng = np.random.default_rng(c.evaluation["real_split_seed"])
         left = []
         right = []
         per_class = min(
@@ -347,7 +358,6 @@ def evaluate_pretrained(c, device=None):
 
 def evaluate_experiments(c, extended=False):
     from .auxiliary import load_shared
-    from .config import experiment_spec
     from .utils import setup_device
     import copy
 
@@ -370,13 +380,15 @@ def evaluate_experiments(c, extended=False):
                 continue
             saved = load_checkpoint(path, device)
             manifest = json.loads((folder / "manifest.json").read_text())
+            if c.specs[name] != manifest["contract"]["experiment"]:
+                raise ValueError("Evaluation objective differs from the training run")
             if saved["signature"] != manifest["signature"] or saved["shared_signature"] != signature(
                 shared.manifest
             ):
                 raise ValueError("Run evaluation checkpoint provenance mismatch")
             net = copy.deepcopy(shared.base).requires_grad_(False)
             net.load_state_dict(saved["model"])
-            reward = shared.reward(experiment_spec(name), c)
+            reward = shared.reward(c.specs[name], c)
             reward.load_state_dict(saved["reward"])
             reports.append(
                 evaluate_model(

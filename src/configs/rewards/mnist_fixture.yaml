@@ -1,0 +1,5 @@
+calibration_size: 20
+calibration_floor: 0.001
+task_type: log_probability
+mmd_bandwidths: [0.5, 1.0, 2.0]
+calibration_seed: 71002

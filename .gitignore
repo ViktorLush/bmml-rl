@@ -7,6 +7,8 @@ __pycache__/
 .DS_Store
 artifacts/
 /assets/imagenet64_uvit_mid.pth
+/assets/dinov2/
+/assets/dinov2_vitb14_pretrain.pth
 data/
 *.egg-info/
 build/

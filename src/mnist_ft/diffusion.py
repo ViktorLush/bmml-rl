@@ -1,9 +1,15 @@
 """AM-source stochastic DDPM, shared by every method, with a frozen terminal decoder."""
 
 from pathlib import Path
-import math
 import torch
-from .utils import chunks, require_finite, freeze, model_hash, atomic_json
+from distributional_rl.diffusion import (
+    GaussianDDPMSampler,
+    normal_log_prob as normal_log_prob,
+    transition_kl as transition_kl,
+    batch_means as batch_means,
+)
+
+from .utils import freeze, model_hash, atomic_json
 
 
 def epsilon_prediction(net, x, t, labels=None):
@@ -13,8 +19,8 @@ def epsilon_prediction(net, x, t, labels=None):
     return net(x, t, class_labels=labels, return_dict=False)[0].float()
 
 
-class DDPMSampler:
-    def __init__(self, config, steps, device, clip_x0=True):
+class DDPMSampler(GaussianDDPMSampler):
+    def __init__(self, config, steps, device, clip_x0):
         if config.get("trained_betas") is not None:
             betas = torch.tensor(config["trained_betas"], dtype=torch.float64)
         elif config["beta_schedule"] == "linear":
@@ -23,113 +29,16 @@ class DDPMSampler:
             )
         else:
             raise ValueError("Source beta schedule must be linear")
-        self.abar = (1 - betas).cumprod(0).float().to(device)
-        self.times = torch.linspace(len(betas) - 1, 0, steps).round().long().to(device)
-        if not (self.times[:-1] > self.times[1:]).all():
-            raise ValueError("Sampling timesteps must be strictly decreasing")
-        self.clip_x0 = clip_x0
-        self.device = device
-        self.steps = steps
-        self.num_actions = steps - 1
-        self.coefficients = []
-        for t, previous in zip(self.times[:-1], self.times[1:]):
-            a, ap = self.abar[t], self.abar[previous]
-            alpha = a / ap
-            beta = 1 - alpha
-            variance = (1 - ap) / (1 - a) * beta
-            if variance <= 0:
-                raise ValueError("A trainable transition has zero variance")
-            self.coefficients.append(
-                (ap.sqrt() * beta / (1 - a), alpha.sqrt() * (1 - ap) / (1 - a), variance.sqrt())
-            )
-        self.coefficient_tensor = torch.stack([torch.stack(row) for row in self.coefficients])
-
-    def mean_std(self, net, x, k, labels=None):
-        t = self.times[k]
-        epsilon = epsilon_prediction(net, x, t, labels)
-        a = self.abar[t]
-        x0 = (x - (1 - a).sqrt() * epsilon) / a.sqrt()
-        if self.clip_x0:
-            x0 = x0.clamp(-1, 1)
-        c0, cx, std = self.coefficients[k]
-        return c0 * x0 + cx * x, std
-
-    def decode(self, base, x, labels=None):
-        t = self.times[-1]
-        a = self.abar[t]
-        epsilon = epsilon_prediction(base, x, t, labels)
-        return ((x - (1 - a).sqrt() * epsilon) / a.sqrt()).clamp(-1, 1)
-
-    @torch.no_grad()
-    def sample(self, net, base, count, microbatch, keep_trajectory=False, labels=None):
-        net.eval()
-        if labels is not None and len(labels) != count:
-            raise ValueError("One label per sampled image is required")
-        pieces = []
-        # Generate the same random inputs regardless of physical microbatch size.
-        initial = torch.randn(count, 1, 28, 28, device=self.device)
-        innovations = torch.randn(count, self.num_actions, 1, 28, 28, device=self.device)
-        for part in chunks(count, microbatch):
-            x = initial[part]
-            states, old_logps = [], []
-            for k in range(self.num_actions):
-                mean, std = self.mean_std(net, x, k, None if labels is None else labels[part])
-                next_x = mean + std * innovations[part, k]
-                if keep_trajectory:
-                    states.append(x)
-                    old_logps.append(normal_log_prob(next_x, mean, std))
-                x = next_x
-            images = self.decode(base, x, None if labels is None else labels[part])
-            require_finite("samples", images)
-            if keep_trajectory:
-                states.append(x)
-                pieces.append(
-                    {
-                        "states": torch.stack(states, 1),
-                        "old_logps": torch.stack(old_logps, 1),
-                        "images": images,
-                        "labels": None if labels is None else labels[part],
-                    }
-                )
-            else:
-                pieces.append(images)
-        if keep_trajectory:
-            whole = {
-                key: torch.cat([piece[key] for piece in pieces])
-                for key in pieces[0]
-                if pieces[0][key] is not None
-            }
-            return whole if labels is None else {**whole, "labels": labels}
-        return torch.cat(pieces)
-
-
-def normal_log_prob(value, mean, std):
-    return (
-        (
-            -0.5 * ((value.float() - mean.float()) / std).square()
-            - torch.log(std)
-            - 0.5 * math.log(2 * math.pi)
+        abar = (1 - betas).cumprod(0).float().to(device)
+        times = torch.linspace(len(betas) - 1, 0, steps).round().long().to(device)
+        super().__init__(
+            abar=abar,
+            times=times,
+            image_shape=(1, 28, 28),
+            device=device,
+            clip_x0=clip_x0,
+            epsilon_prediction=epsilon_prediction,
         )
-        .flatten(1)
-        .sum(1)
-    )
-
-
-def transition_kl(mean, reference_mean, std):
-    return 0.5 * ((mean - reference_mean) / std).square().flatten(1).sum(1)
-
-
-def batch_means(net, sampler, x, step_ids, labels=None):
-    # One physical batch can contain different times without changing the transitions.
-    times = sampler.times[step_ids]
-    epsilon = epsilon_prediction(net, x, times, labels)
-    a = sampler.abar[times].view(-1, 1, 1, 1)
-    x0 = (x - (1 - a).sqrt() * epsilon) / a.sqrt()
-    if sampler.clip_x0:
-        x0 = x0.clamp(-1, 1)
-    coefficients = sampler.coefficient_tensor[step_ids]
-    c0, cx, std = [coefficients[:, index].view(-1, 1, 1, 1) for index in range(3)]
-    return c0 * x0 + cx * x, std
 
 
 def load_reference(path, device):
@@ -162,7 +71,7 @@ def load_reference(path, device):
     return freeze(model), schedule
 
 
-def balanced_labels(count, classes=(5, 6, 7, 8, 9), device="cpu"):
+def balanced_labels(count, classes, device):
     names = torch.tensor(classes, device=device)
     return names[torch.arange(count, device=device) % len(names)]
 
@@ -170,10 +79,10 @@ def balanced_labels(count, classes=(5, 6, 7, 8, 9), device="cpu"):
 def rollout_labels(c, iteration, device):
     # Across five iterations: 4 groups × 5 iterations = 4 groups per class.
     names = torch.tensor(c.model["target_classes"], device=device)
-    group_ids = (torch.arange(c.grpo["groups"], device=device) + (iteration - 1) * c.grpo["groups"]) % len(
-        names
-    )
-    return names[group_ids].repeat_interleave(c.grpo["group_size"])
+    group_ids = (
+        torch.arange(c.training["groups"], device=device) + (iteration - 1) * c.training["groups"]
+    ) % len(names)
+    return names[group_ids].repeat_interleave(c.training["group_size"])
 
 
 def sampler_manifest(sampler, reference_hash, schedule):

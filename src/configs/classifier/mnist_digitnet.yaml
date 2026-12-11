@@ -1,0 +1,4 @@
+defaults:
+  - mnist_digitnet_training
+  - _self_
+artifacts: null
