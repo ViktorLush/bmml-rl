@@ -355,39 +355,27 @@ MMD, first variation & GRPO-MMD & AM-MMD \\
  \note{The ten runs are the same two optimizers crossed with five rewards. Classifier-only asks only for the requested digit. Discriminator-only uses the frozen conditional logit and no class term. The two mixed runs keep the class term and add the logit with weight 0.03 or 0.1, after both terms have been divided by their base-model standard deviations: 0.512 for the class term, 3.611 for the logit, and 0.234 for MMD. MMD has no class term. Nothing here is an online discriminator. The shared sampler is a 100-step stochastic DDPM, and every run starts from the same verified train-only checkpoint.}
 \end{frame}
 
-\begin{frame}{Conditional Diversity Ratio}
-\[
- d(Z)=\operatorname{mean}_{i<j}\|z_i-z_j\|_2,
- \qquad
- \rho_c=\frac{d(Z_c)}{d(Y_c)},
- \qquad
- \rho=\frac15\sum_{c=5}^{9}\rho_c
-\]
-\slidecaption{The target is $\rho\to 1$, not a larger value. $\rho>1$ is allowed and means a wider feature spread. Residual noise can raise $\rho$. Features are 32 classifier coordinates plus 4 noise coordinates.}
- \note{For each requested class, the numerator is the mean Euclidean distance between pairs of generated feature vectors, and the denominator is the same quantity on the real images of that class. The reported conditional ratio is the unweighted mean of the five class ratios. A value above one is not a failure by itself: the samples can be more spread out than the real class, including because noise remains in the image.}
-\end{frame}
-
 \begin{frame}{Quantitative Results at Iteration 500}
 \centering
 \scriptsize
 \setlength{\tabcolsep}{4pt}
 \renewcommand{\arraystretch}{1.05}
-\begin{tabular}{lccccc}
+\begin{tabular}{lcccc}
 \toprule
-Method & Accuracy $\uparrow$ & cFD $\downarrow$ & cMMD$^2$ $\downarrow$ & Diversity $\to 1$ & Noise $\downarrow$ \\
+Method & Accuracy $\uparrow$ & cFD $\downarrow$ & cMMD$^2$ $\downarrow$ & Noise $\downarrow$ \\
 \midrule
-Real vs real & --- & 1.107 & 0.0004 & 1.002 & --- \\
-Pretrained & 0.959 & 20.42 & 0.289 & 0.905 & 0.807 \\
-GRPO-C & \best{0.998} & 6.20 & 0.096 & 0.728 & 0.006 \\
-GRPO-D & 0.871 & 11.92 & 0.167 & 0.897 & 0.006 \\
-GRPO-C+0.03D & 0.998 & 7.73 & 0.120 & 0.743 & 0.020 \\
-GRPO-C+0.1D & 0.992 & 9.50 & 0.150 & 0.758 & 0.004 \\
-GRPO-MMD & 0.951 & \best{1.52} & \best{0.008} & 0.969 & 0.027 \\
-AM-C & 0.990 & 17.90 & 0.248 & 0.885 & 0.754 \\
-AM-D & 0.977 & \best{4.18} & 0.058 & 0.906 & 0.008 \\
-AM-C+0.03D & 0.994 & 16.78 & 0.227 & 0.896 & 0.730 \\
-AM-C+0.1D & 0.994 & 11.78 & 0.127 & 0.966 & 0.541 \\
-AM-MMD & 0.977 & 5.30 & 0.032 & 1.046 & 0.273 \\
+Real vs real & --- & 1.107 & 0.0004 & --- \\
+Pretrained & 0.959 & 20.42 & 0.289 & 0.807 \\
+GRPO-C & \best{0.998} & 6.20 & 0.096 & 0.006 \\
+GRPO-D & 0.871 & 11.92 & 0.167 & 0.006 \\
+GRPO-C+0.03D & 0.998 & 7.73 & 0.120 & 0.020 \\
+GRPO-C+0.1D & 0.992 & 9.50 & 0.150 & 0.004 \\
+GRPO-MMD & 0.951 & \best{1.52} & \best{0.008} & 0.027 \\
+AM-C & 0.990 & 17.90 & 0.248 & 0.754 \\
+AM-D & 0.977 & \best{4.18} & 0.058 & 0.008 \\
+AM-C+0.03D & 0.994 & 16.78 & 0.227 & 0.730 \\
+AM-C+0.1D & 0.994 & 11.78 & 0.127 & 0.541 \\
+AM-MMD & 0.977 & 5.30 & 0.032 & 0.273 \\
 \bottomrule
 \end{tabular}
 \slidecaption{Real vs real is a finite-sample comparison of two real draws, not a strict lower bound. Iteration 500, one seed.}
@@ -403,7 +391,7 @@ AM-MMD & 0.977 & 5.30 & 0.032 & 1.046 & 0.273 \\
 \begin{frame}{Task--Distribution Trade-off}
 \centering
 \includegraphics[width=.78\textwidth,height=4.7cm,keepaspectratio]{figures/results2_tradeoff.pdf}
-\slidecaption{Circles: GRPO. Squares: AM. Diamond: pretrained. Frozen $D$ lowers final cFD for AM relative to AM-C, and raises it for GRPO relative to GRPO-C. GRPO-MMD is closest to the data and is not the most accurate.}
+\slidecaption{Each label is the iteration-500 result. Frozen $D$ lowers final cFD for AM relative to AM-C, and raises it for GRPO relative to GRPO-C. GRPO-MMD is closest to the data and is not the most accurate.}
 \end{frame}
 
 \begin{frame}{Qualitative Results}
