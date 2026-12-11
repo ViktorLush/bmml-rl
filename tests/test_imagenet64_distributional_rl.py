@@ -543,7 +543,7 @@ def test_full_checkpoint_resume_matches_uninterrupted_run(setup, tmp_path, monke
     torch.testing.assert_close(one["rng"]["torch"], two["rng"]["torch"])
 
 
-def test_sft_arm_runs_end_to_end_without_a_reward(setup, tmp_path):
+def test_sft_arm_runs_end_to_end_without_a_reward(setup, tmp_path, monkeypatch):
     """The `sft` branch of `run_method`: the loss of every iteration, the evaluations, the weights, the report."""
     cfg, base, sampler, features, evaluator, data = setup
     cfg.runs = ("sft",)
@@ -554,8 +554,18 @@ def test_sft_arm_runs_end_to_end_without_a_reward(setup, tmp_path):
     folder.mkdir()
     run = folder / "sft_seed0"
     before = {key: value.clone() for key, value in base.state_dict().items()}
+    # The batch of the supervised step is `rollout_size`, the field that sets the examples per update
+    batches = []
+    update = rl.sft_update
+
+    def recorded(*args, **kwargs):
+        batches.append(args[4])
+        return update(*args, **kwargs)
+
+    monkeypatch.setattr(rl, "sft_update", recorded)
     report = rl.run_method("sft", 0, base, sampler, features, evaluator, None, inception, references, data, cfg,
                            folder, statistics, statistics, 4)
+    assert set(batches) == {cfg.rollout_size} and len(batches) >= cfg.iterations
     assert report["complete"] and report["iterations"] == cfg.iterations == 2
     assert report["reward_scale"] is None
     # Every iteration carries the loss of the denoising objective and no reward
@@ -579,6 +589,20 @@ def test_sft_arm_runs_end_to_end_without_a_reward(setup, tmp_path):
     matplotlib.use("Agg", force=True)
     rl.plot_results(folder, [report])
     assert (folder / "metrics.png").exists()
+
+
+def test_sft_update_splits_a_large_batch_without_changing_the_step(setup):
+    """A batch of the supervised step accumulated over small microbatches gives the step of the whole batch."""
+    cfg, base, sampler, _, _, data = setup
+    weights = []
+    for microbatch in (8, 3):
+        rl.seed_all(9)
+        net = copy.deepcopy(base).requires_grad_(True)
+        optimizer = torch.optim.AdamW(net.parameters(), lr=cfg.learning_rate, weight_decay=0)
+        rl.sft_update(net, sampler, data["target_x"], optimizer, 8, microbatch, cfg.max_grad_norm, data["target_y"])
+        weights.append(net.state_dict())
+    for key in weights[0]:
+        torch.testing.assert_close(weights[0][key], weights[1][key])
 
 
 def test_dino_encoder_resizes_normalizes_and_keeps_the_graph():
