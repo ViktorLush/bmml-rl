@@ -1,0 +1,34 @@
+{
+  "kind": "finite_sample_reference_not_a_mathematical_lower_bound",
+  "samples_per_side": 510,
+  "metrics": {
+    "feature_fd": 0.30789690763291716,
+    "mmd2": -0.0006965994834899902,
+    "gaussian_feature_kl": 0.561918032066405,
+    "pixel_mmd2": -0.00018393993377685547,
+    "mmd_generated_count": 510,
+    "mmd_reference_count": 510,
+    "mmd_reference_seed": 20261204,
+    "feature_space": "independent DigitNet32 + four noise features, train-standardized",
+    "mmd_estimator": "unbiased U-statistic; equal-weight AM RBF mixture; squared distances / dimension",
+    "mmd_bandwidths": [
+      0.5,
+      1.0,
+      2.0
+    ],
+    "feature_precision": 0.9470588235294117,
+    "feature_recall": 0.9607843137254902,
+    "feature_coverage": 0.9725490196078431,
+    "kid": -0.008505720432720309,
+    "kid_subset_standard_error": 0.0003064327906251179,
+    "feature_near_duplicate_fraction": 0.027450980392156862,
+    "exact_duplicate_fraction": 0.0,
+    "uint8_duplicate_fraction": 0.0,
+    "conditional_feature_fd": 1.1067604858514746,
+    "conditional_mmd2": 0.0004252910614013672,
+    "conditional_gaussian_feature_kl": 2.526116307218616,
+    "conditional_diversity_ratio": 1.0019216252311138,
+    "conditional_pairwise_distance": 4.523934078216553,
+    "conditional_feature_variance": 11.03458766937256
+  }
+}

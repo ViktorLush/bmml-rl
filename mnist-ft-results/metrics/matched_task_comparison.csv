@@ -1,0 +1,7 @@
+left,right,status,accuracy_gap,left_iteration,right_iteration,left_conditional_fd,right_conditional_fd,tolerance
+grpo_class,am_class,descriptive_matched_pair,0.0,0.0,0.0,20.417027406111856,20.417027406111856,
+grpo_disc,am_disc,descriptive_matched_pair,0.0,0.0,0.0,20.417027406111856,20.417027406111856,
+grpo_mmd,am_mmd,descriptive_matched_pair,0.0,0.0,0.0,20.417027406111856,20.417027406111856,
+grpo_gkl,am_gkl,no_comparable_evaluated_pair,,,,,,0.02
+grpo_class_disc_003,am_class_disc_003,descriptive_matched_pair,0.0,0.0,0.0,20.417027406111856,20.417027406111856,
+grpo_class_disc_010,am_class_disc_010,descriptive_matched_pair,0.0,0.0,0.0,20.417027406111856,20.417027406111856,

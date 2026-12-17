@@ -1,0 +1,8 @@
+{
+  "status": "complete",
+  "last_committed_update": 17856,
+  "attempts": 17860,
+  "skipped_amp_updates": 4,
+  "model_sha256": "00287bf986a41e9c8bbb33cc3e5dc624d7cda7c1ca4181661522f556661c6288",
+  "stage_seconds": 1147.121997971
+}

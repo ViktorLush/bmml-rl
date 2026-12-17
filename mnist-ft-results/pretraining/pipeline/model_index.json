@@ -1,0 +1,12 @@
+{
+  "_class_name": "DDPMPipeline",
+  "_diffusers_version": "0.35.2",
+  "unet": [
+    "diffusers",
+    "UNet2DModel"
+  ],
+  "scheduler": [
+    "diffusers",
+    "DDPMScheduler"
+  ]
+}

@@ -1,0 +1,31 @@
+{
+  "signature": "fe545ea3fc67be7b2d6c197731f4b4a7bf17fd29374a9c042dcd629ee98a911f",
+  "contract": {
+    "shared": "290c7e196852244d7c42019798af73e379ee9457348638bb76e4886ebe619386",
+    "model": "39ce3d17a5484bfc3d8aa53e650620421faa87a5c54d61f334e0f4fa1072b628",
+    "sampler": "4335f72a66a07d0897956df94899cf4911fe8f0ebdcba82c2433e70d34ca984c",
+    "evaluation": {
+      "samples": 512,
+      "every": 20,
+      "seed": 81023,
+      "reference_limit_per_class": 10000,
+      "kid_subsets": 20,
+      "manifold_k": 5,
+      "nearest_examples": 25
+    },
+    "iteration": 440,
+    "updates": 440
+  },
+  "files": {
+    "metrics.json": "6174b57b1f3cef80f0af9fb3f08881fb21db12a7670da26c617a03de7cd5a43b",
+    "per_class_metrics.csv": "9e34b1ec809d58a8a0f381976015112bcccd930de3ed6ea9a0b8465ee542269b",
+    "samples/predictions.csv": "9f0457b75deb77bdb5706dad829c58e01453a2a08aef5aa18e6e7a9d308ce067",
+    "samples/sampling_manifest.json": "55d6998c8131ef8f41679145cc15ce3f2aa40fd864faefc82a8db24330829f8b",
+    "samples/condition_labels.npy": "28d9976061e4eb790bea89af63c8d72eb147e58278fcf481b36b8c9a4327e128",
+    "samples/evaluation_confusion.npy": "5a39b711eb970456e7c64f8633b34d8288729ec3d8ae13a454447e47a75d0c5f",
+    "samples/generated_images.npy": "7dd68e82b1ecb4271ea14917aef94c42785dc073284e7145e6f77e6c51d9f344",
+    "samples/reward_confusion.npy": "ad42758cb3019e815d0d40e69728c21b5faec2ecf6a9016094751f4f47990333",
+    "samples/nearest_images.npy": "159363346c4c600d3373cb44a1fed5c3fce63bcda945a3509b909021d70e9dca",
+    "samples/features.npy": "22abe79df2aa05650e070d4259852926ad0826021f1ddaf865b7c4f1dd0b625a"
+  }
+}
