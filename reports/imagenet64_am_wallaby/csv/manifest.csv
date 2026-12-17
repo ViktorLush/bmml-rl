@@ -1,0 +1,19 @@
+csv,graph,quantity,unit,columns,note,rows
+wallaby_fd.csv,wallaby_fd.png,"Frechet distance, 512 generated against 512 real, DINOv2 features",value,"arm, label, iteration, value","512 generated wallaby against 512 real wallaby in DINOv2-B features, the same 512 noises at every checkpoint of every arm",24
+wallaby_fid.csv,wallaby_fid.png,"FID, 512 generated against 512 real, Inception features",value,"arm, label, iteration, value","512 generated wallaby against 512 real wallaby in Inception features, the same 512 noises at every checkpoint of every arm",24
+class_rate.csv,class_rate.png,share of the 512 generated images that EVA-02-Large calls wallaby,value,"arm, label, iteration, value",share of the 512 generated wallaby that EVA-02-Large calls wallaby,24
+diversity.csv,diversity.png,"Diversity of 512 generated wallaby, mean pairwise distance in DINOv2 features",value,"arm, label, iteration, value",mean pairwise distance between the 512 generated wallaby in unit DINOv2 features,24
+random_fd.csv,random_fd.png,"Frechet distance, generated against real val, DINOv2 features",value,"arm, label, iteration, value",512 generated images of random classes against real val images of the same classes in DINOv2-B features,24
+random_fid.csv,random_fid.png,"FID, generated against real val, Inception features",value,"arm, label, iteration, value",512 generated images of random classes against real val images of the same classes in Inception features,24
+reward_std_units.csv,reward.png,training reward of the three AM arms,"std units of the base model samples, the reward in its own units divided by the std of the reward on base samples","arm, label, iteration, value of the iteration, mean over the window",one row per iteration of every arm with a reward,550
+reward_mmd.csv,reward_mmd.png,"training reward at every iteration, first variation of the squared MMD","first variation of the squared MMD, 2 (mean kernel to the 1000 real train images minus mean kernel to the 512 fresh samples of the model refreshed every 5 iterations), one Gaussian kernel of bandwidth 1.123 on unit DINOv2 features","arm, label, iteration, value of the iteration, mean over the window",mean over 10 iterations: the bold line of the graph,150
+reward_disc.csv,reward_disc.png,"training reward at every iteration, logit of the frozen head for wallaby","logit of the frozen class conditional head of stage 1 on DINOv2 features for the class wallaby, mean +9.54 on 300 real holdout images and -9.84 on 512 fakes of the base model","arm, label, iteration, value of the iteration, mean over the window",mean over 10 iterations: the bold line of the graph,200
+reward_class.csv,reward_class.png,"training reward at every iteration, log-probability of wallaby under EVA-02-Base",log-probability of wallaby under EVA-02-Base 448,"arm, label, iteration, value of the iteration, mean over the window",mean over 10 iterations: the bold line of the graph,200
+sft_loss.csv,sft_loss.png,"denoising loss of the two SFT arms, the mean over the images of one step",loss,"arm, label, iteration, value of the iteration, mean over the window",mean over 10 iterations: the bold line of the graph,400
+,samples_sft512.png,"SFT with 512 images per step: 24 generated wallaby at every checkpoint, the same initial noise at every position",,,"images alone, no values",
+,samples_sft.png,SFT with 64 images per step: the same sheet,,,"images alone, no values",
+,samples_mmd.png,MMD arm: the same sheet,,,"images alone, no values",
+,samples_disc.png,discriminator arm: the same sheet,,,"images alone, no values",
+,samples_class.png,class arm: the same sheet,,,"images alone, no values",
+,compare_200.png,"the base model and every arm at iteration 200, the same initial noise in every column",,,"images alone, no values",
+,compare_50.png,the base model and every arm at iteration 50,,,"images alone, no values",

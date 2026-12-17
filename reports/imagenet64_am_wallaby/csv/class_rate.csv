@@ -1,0 +1,25 @@
+arm,label,iteration,value
+mmd,MMD arm,0,0.478515625
+mmd,MMD arm,50,0.8828125
+mmd,MMD arm,100,0.77734375
+mmd,MMD arm,150,0.8671875
+disc,discriminator arm,0,0.478515625
+disc,discriminator arm,50,0.884765625
+disc,discriminator arm,100,0.869140625
+disc,discriminator arm,150,0.88671875
+disc,discriminator arm,200,0.861328125
+class,class arm,0,0.478515625
+class,class arm,50,0.68359375
+class,class arm,100,0.89453125
+class,class arm,150,0.818359375
+class,class arm,200,0.85546875
+sft,"SFT, 64 per step",0,0.478515625
+sft,"SFT, 64 per step",50,0.458984375
+sft,"SFT, 64 per step",100,0.42578125
+sft,"SFT, 64 per step",150,0.453125
+sft,"SFT, 64 per step",200,0.50390625
+sft512,"SFT, 512 per step",0,0.478515625
+sft512,"SFT, 512 per step",50,0.48828125
+sft512,"SFT, 512 per step",100,0.5234375
+sft512,"SFT, 512 per step",150,0.533203125
+sft512,"SFT, 512 per step",200,0.54296875
